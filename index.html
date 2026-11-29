@@ -218,10 +218,11 @@
 
     .leaflet-popup-content-wrapper { background: #1e293b; color: #f8fafc; border-radius: 12px; }
     .leaflet-popup-tip { background: #1e293b; }
-    .vote-row { display: flex; gap: 6px; margin-top: 8px; }
-    .vote-btn { flex: 1; padding: 5px 8px; border: none; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .vote-row { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+    .vote-btn { flex: 1; padding: 6px 8px; border: none; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; min-width: 75px; }
     .vote-yes { background: #16a34a; color: #fff; }
     .vote-no { background: #dc2626; color: #fff; }
+    .vote-remove { background: #2563eb; color: #fff; width: 100%; margin-top: 4px; }
   </style>
 </head>
 <body>
@@ -438,7 +439,7 @@
       { id: 117, lat: 42.5450, lng: 22.9850, type: 'section', limit: 90, desc: 'Средна скорост: Път I-6 (Беланица – Радомир)', votes: 22 }
     ];
 
-    let cameras = JSON.parse(localStorage.getItem('bg_radar_cams_v6')) || defaultCameras;
+    let cameras = JSON.parse(localStorage.getItem('bg_radar_cams_v7')) || defaultCameras;
     let map, carMarker, markersLayer, routeLine, destMarker;
     let currentPos = { lat: 42.5585, lng: 27.6415 };
     let prevPos = null;
@@ -574,7 +575,7 @@
         }
       }
       if (added > 0) {
-        localStorage.setItem('bg_radar_cams_v6', JSON.stringify(cameras));
+        localStorage.setItem('bg_radar_cams_v7', JSON.stringify(cameras));
         renderCameras();
       }
     }
@@ -746,6 +747,10 @@
 
         const typeLabel = getTypeTitle(cam);
         const limitPart = cam.type === 'police' ? '' : ` (${cam.limit} км/ч)`;
+        const removePoliceBtn = cam.type === 'police'
+          ? `<button class="vote-btn vote-remove" onclick="removeCam(${cam.id})">🗑️ Махни патрула</button>`
+          : '';
+
         const popupHtml = `
           <div style="min-width:190px;">
             <strong style="font-size:14px;">${typeLabel}${limitPart}</strong>
@@ -754,12 +759,25 @@
             <div class="vote-row">
               <button class="vote-btn vote-yes" onclick="voteCam(${cam.id}, 1)">👍 Има го</button>
               <button class="vote-btn vote-no" onclick="voteCam(${cam.id}, -1)">👎 Няма го</button>
+              ${removePoliceBtn}
             </div>
           </div>
         `;
 
         L.marker([cam.lat, cam.lng], { icon }).bindPopup(popupHtml).addTo(markersLayer);
       });
+    }
+
+    function removeCam(id) {
+      cameras = cameras.filter(c => c.id !== id);
+      localStorage.setItem('bg_radar_cams_v7', JSON.stringify(cameras));
+      if (lastAlertCamId === id) {
+        lastAlertCamId = null;
+        document.getElementById('alertBanner').classList.remove('visible');
+        document.getElementById('alertBanner').classList.remove('police-alert');
+      }
+      renderCameras();
+      map.closePopup();
     }
 
     function voteCam(id, delta) {
@@ -769,7 +787,7 @@
       if (cameras[idx].votes <= -3) {
         cameras.splice(idx, 1);
       }
-      localStorage.setItem('bg_radar_cams_v6', JSON.stringify(cameras));
+      localStorage.setItem('bg_radar_cams_v7', JSON.stringify(cameras));
       renderCameras();
       map.closePopup();
     }
@@ -1263,7 +1281,7 @@
         votes: 1
       });
 
-      localStorage.setItem('bg_radar_cams_v6', JSON.stringify(cameras));
+      localStorage.setItem('bg_radar_cams_v7', JSON.stringify(cameras));
       renderCameras();
       closeAddModal();
       document.getElementById('newDesc').value = '';
