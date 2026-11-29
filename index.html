@@ -77,21 +77,30 @@
 
     .route-info-bar {
       position: absolute; top: 56px; left: 10px; right: 10px; z-index: 1000;
-      background: rgba(6, 78, 59, 0.95); border: 1px solid #34d399;
-      border-radius: 14px; padding: 10px 14px; display: none; align-items: center; justify-content: space-between; gap: 8px;
+      background: rgba(6, 78, 59, 0.96); border: 1px solid #34d399;
+      border-radius: 14px; padding: 10px 14px; display: none; flex-direction: column; gap: 8px;
       box-shadow: 0 6px 20px rgba(0,0,0,0.5);
     }
     .route-info-bar.visible { display: flex; }
+    .route-top-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
     .route-stats { font-size: 14px; font-weight: 800; color: #ecfdf5; }
     .route-maneuver { font-size: 12px; color: #fde68a; font-weight: 700; margin-top: 2px; }
-    .route-dest { font-size: 11px; color: #a7f3d0; margin-top: 2px; max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .route-dest { font-size: 11px; color: #a7f3d0; margin-top: 2px; max-width: 230px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .route-alt-row { display: flex; gap: 6px; flex-wrap: wrap; }
+    .btn-alt {
+      background: rgba(15, 23, 42, 0.75); color: #d1fae5; border: 1px solid rgba(167, 243, 208, 0.4);
+      padding: 5px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; cursor: pointer;
+    }
+    .btn-alt.active {
+      background: #10b981; color: #052e16; border-color: #ecfdf5;
+    }
     .btn-clear-route {
       background: #dc2626; color: #fff; border: none; padding: 7px 12px; border-radius: 999px;
       font-size: 12px; font-weight: 800; cursor: pointer; flex-shrink: 0;
     }
 
     .avg-speed-bar {
-      position: absolute; top: 124px; left: 10px; right: 10px; z-index: 1001;
+      position: absolute; top: 152px; left: 10px; right: 10px; z-index: 1001;
       background: rgba(76, 29, 149, 0.95); border: 1px solid #c4b5fd;
       border-radius: 14px; padding: 9px 14px; display: none; align-items: center; justify-content: space-between; gap: 8px;
       box-shadow: 0 6px 20px rgba(0,0,0,0.5);
@@ -106,7 +115,7 @@
     }
 
     .alert-banner {
-      position: absolute; top: 184px; left: 10px; right: 10px; z-index: 1001;
+      position: absolute; top: 212px; left: 10px; right: 10px; z-index: 1001;
       background: linear-gradient(135deg, #991b1b, #dc2626); border: 2px solid #fca5a5;
       border-radius: 18px; padding: 14px 16px; display: none; align-items: center; justify-content: space-between;
       box-shadow: 0 10px 30px rgba(220, 38, 38, 0.55);
@@ -236,12 +245,15 @@
   </div>
 
   <div id="routeInfoBar" class="route-info-bar">
-    <div>
-      <div id="routeStats" class="route-stats">0 км • 0 мин</div>
-      <div id="routeManeuver" class="route-maneuver">Следвайте маршрута</div>
-      <div id="routeDest" class="route-dest">Избран маршрут</div>
+    <div class="route-top-row">
+      <div>
+        <div id="routeStats" class="route-stats">0 км • 0 мин</div>
+        <div id="routeManeuver" class="route-maneuver">Следвайте маршрута</div>
+        <div id="routeDest" class="route-dest">Избран маршрут</div>
+      </div>
+      <button class="btn-clear-route" onclick="clearRoute()">✕ Спри</button>
     </div>
-    <button class="btn-clear-route" onclick="clearRoute()">✕ Спри</button>
+    <div id="routeAltRow" class="route-alt-row"></div>
   </div>
 
   <div id="avgSpeedBar" class="avg-speed-bar">
@@ -426,7 +438,7 @@
       { id: 117, lat: 42.5450, lng: 22.9850, type: 'section', limit: 90, desc: 'Средна скорост: Път I-6 (Беланица – Радомир)', votes: 22 }
     ];
 
-    let cameras = JSON.parse(localStorage.getItem('bg_radar_cams_v5')) || defaultCameras;
+    let cameras = JSON.parse(localStorage.getItem('bg_radar_cams_v6')) || defaultCameras;
     let map, carMarker, markersLayer, routeLine, destMarker;
     let currentPos = { lat: 42.5585, lng: 27.6415 };
     let prevPos = null;
@@ -443,6 +455,8 @@
     let lastSpokenTime = 0;
     let audioCtx = null;
     let activeDest = null;
+    let availableRoutes = [];
+    let selectedRouteIdx = 0;
     let routeSteps = [];
     let announcedStepIdx = -1;
     let lastAlertCamId = null;
@@ -560,7 +574,7 @@
         }
       }
       if (added > 0) {
-        localStorage.setItem('bg_radar_cams_v5', JSON.stringify(cameras));
+        localStorage.setItem('bg_radar_cams_v6', JSON.stringify(cameras));
         renderCameras();
       }
     }
@@ -754,7 +768,7 @@
       if (cameras[idx].votes <= -3) {
         cameras.splice(idx, 1);
       }
-      localStorage.setItem('bg_radar_cams_v5', JSON.stringify(cameras));
+      localStorage.setItem('bg_radar_cams_v6', JSON.stringify(cameras));
       renderCameras();
       map.closePopup();
     }
@@ -999,12 +1013,66 @@
       }
     }
 
+    function applySelectedRoute(idx, shouldSpeak = false) {
+      const route = availableRoutes[idx];
+      if (!route || !activeDest) return;
+      selectedRouteIdx = idx;
+
+      const coords = route.geometry.coordinates.map(c => [c[1], c[0]]);
+      routeSteps = [];
+      announcedStepIdx = -1;
+      if (route.legs && route.legs[0] && route.legs[0].steps) {
+        route.legs[0].steps.forEach(st => {
+          if (st.maneuver && Array.isArray(st.maneuver.location)) {
+            routeSteps.push({
+              lat: st.maneuver.location[1],
+              lng: st.maneuver.location[0],
+              maneuver: st.maneuver,
+              name: st.name || ''
+            });
+          }
+        });
+      }
+
+      if (routeLine) map.removeLayer(routeLine);
+      routeLine = L.polyline(coords, {
+        color: route.tagType === 'shortest' ? '#fbbf24' : '#38bdf8',
+        weight: 7,
+        opacity: 0.92
+      }).addTo(map);
+
+      const km = (route.distance / 1000).toFixed(1);
+      const mins = Math.round(route.duration / 60);
+      const firstInstruction = routeSteps.length > 0 ? translateManeuver(routeSteps[0]) : 'Следвайте маршрута';
+
+      document.getElementById('routeStats').textContent = `${route.label} • ${km} км • ${mins} мин`;
+      document.getElementById('routeManeuver').textContent = firstInstruction;
+      document.getElementById('routeDest').textContent = activeDest.name;
+      document.getElementById('routeInfoBar').classList.add('visible');
+
+      const altRow = document.getElementById('routeAltRow');
+      altRow.innerHTML = '';
+      availableRoutes.forEach((r, i) => {
+        const b = document.createElement('button');
+        b.className = 'btn-alt' + (i === idx ? ' active' : '');
+        const rKm = (r.distance / 1000).toFixed(1);
+        const rMins = Math.round(r.duration / 60);
+        b.textContent = `${r.shortLabel} (${rKm} км, ${rMins} мин)`;
+        b.onclick = () => applySelectedRoute(i, true);
+        altRow.appendChild(b);
+      });
+
+      if (shouldSpeak) {
+        speakBg(`Избран е ${route.spokenLabel}, ${km} километра, около ${mins} минути. ${firstInstruction}.`, true);
+      }
+    }
+
     async function startNavigation(destLat, destLng, destName) {
       document.getElementById('navPanel').classList.remove('visible');
       document.getElementById('btnNav').classList.remove('active');
 
       try {
-        const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${currentPos.lng},${currentPos.lat};${destLng},${destLat}?overview=full&geometries=geojson&steps=true`;
+        const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${currentPos.lng},${currentPos.lat};${destLng},${destLat}?overview=full&geometries=geojson&steps=true&alternatives=true`;
         const res = await fetch(osrmUrl);
         const data = await res.json();
 
@@ -1013,51 +1081,54 @@
           return;
         }
 
-        const route = data.routes[0];
-        const coords = route.geometry.coordinates.map(c => [c[1], c[0]]);
+        const rawRoutes = data.routes.slice(0, 3);
+        let fastestIdx = 0;
+        let shortestIdx = 0;
+        rawRoutes.forEach((r, i) => {
+          if (r.duration < rawRoutes[fastestIdx].duration) fastestIdx = i;
+          if (r.distance < rawRoutes[shortestIdx].distance) shortestIdx = i;
+        });
 
-        routeSteps = [];
-        announcedStepIdx = -1;
-        if (route.legs && route.legs[0] && route.legs[0].steps) {
-          route.legs[0].steps.forEach(st => {
-            if (st.maneuver && Array.isArray(st.maneuver.location)) {
-              routeSteps.push({
-                lat: st.maneuver.location[1],
-                lng: st.maneuver.location[0],
-                maneuver: st.maneuver,
-                name: st.name || ''
-              });
-            }
-          });
-        }
+        availableRoutes = rawRoutes.map((r, i) => {
+          if (i === fastestIdx) {
+            return {
+              ...r,
+              tagType: 'fastest',
+              label: '⚡ Най-добър / Най-бърз',
+              shortLabel: '⚡ Най-бърз',
+              spokenLabel: 'най-добрият и най-бърз маршрут'
+            };
+          }
+          if (i === shortestIdx && shortestIdx !== fastestIdx) {
+            return {
+              ...r,
+              tagType: 'shortest',
+              label: '📏 Най-кратък',
+              shortLabel: '📏 Най-кратък',
+              spokenLabel: 'най-краткият маршрут'
+            };
+          }
+          return {
+            ...r,
+            tagType: 'alt',
+            label: `🔀 Вариант ${i + 1}`,
+            shortLabel: `🔀 Вариант ${i + 1}`,
+            spokenLabel: `алтернативен маршрут ${i + 1}`
+          };
+        });
 
-        if (routeLine) map.removeLayer(routeLine);
         if (destMarker) map.removeLayer(destMarker);
-
-        routeLine = L.polyline(coords, {
-          color: '#38bdf8',
-          weight: 7,
-          opacity: 0.9
-        }).addTo(map);
-
         destMarker = L.marker([destLat, destLng]).addTo(map).bindPopup(`🏁 ${destName}`).openPopup();
-
         activeDest = { lat: destLat, lng: destLng, name: destName };
-        const km = (route.distance / 1000).toFixed(1);
-        const mins = Math.round(route.duration / 60);
 
-        const firstInstruction = routeSteps.length > 0 ? translateManeuver(routeSteps[0]) : 'Следвайте маршрута';
-        document.getElementById('routeStats').textContent = `${km} км • ${mins} мин`;
-        document.getElementById('routeManeuver').textContent = firstInstruction;
-        document.getElementById('routeDest').textContent = destName;
-        document.getElementById('routeInfoBar').classList.add('visible');
+        applySelectedRoute(fastestIdx, true);
 
-        speakBg(`Маршрутът е зададен. Разстояние ${km} километра. ${firstInstruction}.`, true);
-
-        map.fitBounds(routeLine.getBounds(), { padding: [60, 60] });
-        setTimeout(() => {
-          map.setView([currentPos.lat, currentPos.lng], 17, { animate: true });
-        }, 2000);
+        if (routeLine) {
+          map.fitBounds(routeLine.getBounds(), { padding: [60, 60] });
+          setTimeout(() => {
+            map.setView([currentPos.lat, currentPos.lng], 17, { animate: true });
+          }, 2200);
+        }
       } catch (e) {
         alert('Грешка при зареждане на маршрута.');
       }
@@ -1067,8 +1138,11 @@
       if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
       if (destMarker) { map.removeLayer(destMarker); destMarker = null; }
       activeDest = null;
+      availableRoutes = [];
+      selectedRouteIdx = 0;
       routeSteps = [];
       announcedStepIdx = -1;
+      document.getElementById('routeAltRow').innerHTML = '';
       document.getElementById('routeInfoBar').classList.remove('visible');
     }
 
@@ -1183,7 +1257,7 @@
         votes: 1
       });
 
-      localStorage.setItem('bg_radar_cams_v5', JSON.stringify(cameras));
+      localStorage.setItem('bg_radar_cams_v6', JSON.stringify(cameras));
       renderCameras();
       closeAddModal();
       document.getElementById('newDesc').value = '';
