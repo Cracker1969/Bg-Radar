@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="bg">
 <head>
@@ -17,154 +16,112 @@
     body, html { height: 100%; width: 100%; background: #0f172a; color: #f8fafc; overflow: hidden; }
     #map { height: 100%; width: 100%; z-index: 1; }
 
-    /* Горен панел */
     .top-bar {
       position: absolute; top: 12px; left: 12px; right: 12px; z-index: 1000;
       display: flex; justify-content: space-between; align-items: center; gap: 8px;
       pointer-events: none;
     }
     .pill {
-      pointer-events: auto;
-      background: rgba(15, 23, 42, 0.92);
-      border: 1px solid rgba(148, 163, 184, 0.25);
-      backdrop-filter: blur(8px);
-      padding: 8px 14px; border-radius: 999px;
-      display: flex; align-items: center; gap: 8px;
-      font-size: 13px; font-weight: 600; color: #f8fafc;
-      box-shadow: 0 4px 15px rgba(0,0,0,0.45);
+      pointer-events: auto; background: rgba(15, 23, 42, 0.92);
+      border: 1px solid rgba(148, 163, 184, 0.25); backdrop-filter: blur(8px);
+      padding: 8px 14px; border-radius: 999px; display: flex; align-items: center; gap: 8px;
+      font-size: 13px; font-weight: 600; color: #f8fafc; box-shadow: 0 4px 15px rgba(0,0,0,0.45);
     }
     .btn {
-      pointer-events: auto; border: none; cursor: pointer;
-      padding: 9px 14px; border-radius: 999px; font-weight: 700; font-size: 13px;
-      display: flex; align-items: center; gap: 6px; transition: 0.15s;
+      pointer-events: auto; border: none; cursor: pointer; padding: 9px 14px; border-radius: 999px;
+      font-weight: 700; font-size: 13px; display: flex; align-items: center; gap: 6px;
       box-shadow: 0 4px 15px rgba(0,0,0,0.45);
     }
-    .btn:active { transform: scale(0.96); }
     .btn-gps { background: #1e293b; color: #38bdf8; border: 1px solid #38bdf8; }
     .btn-gps.active { background: #0284c7; color: #fff; }
     .btn-sim { background: #1e293b; color: #fbbf24; border: 1px solid #fbbf24; }
     .btn-sim.active { background: #d97706; color: #fff; }
 
-    /* Банер при наближаване на камера */
     .alert-banner {
       position: absolute; top: 68px; left: 12px; right: 12px; z-index: 1001;
-      background: linear-gradient(135deg, #991b1b, #dc2626);
-      border: 2px solid #fca5a5;
-      border-radius: 18px; padding: 14px 16px;
-      display: none; align-items: center; justify-content: space-between;
+      background: linear-gradient(135deg, #991b1b, #dc2626); border: 2px solid #fca5a5;
+      border-radius: 18px; padding: 14px 16px; display: none; align-items: center; justify-content: space-between;
       box-shadow: 0 10px 30px rgba(220, 38, 38, 0.55);
-      animation: pulseAlert 1s infinite alternate;
     }
     .alert-banner.visible { display: flex; }
-    @keyframes pulseAlert { from { transform: scale(1); } to { transform: scale(1.015); } }
-
     .speed-sign {
-      width: 58px; height: 58px; border-radius: 50%;
-      background: #fff; border: 6px solid #dc2626;
-      color: #0f172a; font-weight: 900; font-size: 21px;
-      display: flex; align-items: center; justify-content: center;
-      flex-shrink: 0;
+      width: 58px; height: 58px; border-radius: 50%; background: #fff; border: 6px solid #dc2626;
+      color: #0f172a; font-weight: 900; font-size: 21px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
     }
     .alert-info { flex: 1; padding: 0 12px; }
-    .alert-title { font-size: 16px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; }
+    .alert-title { font-size: 16px; font-weight: 800; text-transform: uppercase; }
     .alert-desc { font-size: 13px; color: #fee2e2; margin-top: 2px; }
     .alert-dist { font-size: 24px; font-weight: 900; text-align: right; white-space: nowrap; }
     .alert-dist span { display: block; font-size: 11px; font-weight: 600; color: #fecaca; }
 
-    /* Панел за симулация */
     .sim-controls {
       position: absolute; top: 68px; left: 12px; right: 12px; z-index: 999;
       background: rgba(15, 23, 42, 0.94); border: 1px solid #fbbf24;
-      border-radius: 14px; padding: 10px 12px;
-      display: none; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;
+      border-radius: 14px; padding: 10px 12px; display: none; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;
     }
     .sim-controls.visible { display: flex; }
     .sim-controls select {
-      background: #1e293b; color: #fff; border: 1px solid #475569;
-      padding: 6px 10px; border-radius: 8px; font-size: 13px; flex: 1;
+      background: #1e293b; color: #fff; border: 1px solid #475569; padding: 6px 10px; border-radius: 8px; font-size: 13px; flex: 1;
     }
     .sim-btn-small {
-      background: #334155; color: #fff; border: none; padding: 6px 12px;
-      border-radius: 8px; font-weight: 700; cursor: pointer;
+      background: #334155; color: #fff; border: none; padding: 6px 12px; border-radius: 8px; font-weight: 700; cursor: pointer;
     }
 
-    /* Долен панел: скоростомер + добавяне */
     .bottom-bar {
       position: absolute; bottom: 16px; left: 12px; right: 12px; z-index: 1000;
-      display: flex; align-items: flex-end; justify-content: space-between; gap: 12px;
-      pointer-events: none;
+      display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; pointer-events: none;
     }
     .speedometer {
-      pointer-events: auto;
-      width: 92px; height: 92px; border-radius: 50%;
-      background: rgba(15, 23, 42, 0.95);
-      border: 3px solid #38bdf8;
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-      box-shadow: 0 6px 24px rgba(0,0,0,0.6);
+      pointer-events: auto; width: 92px; height: 92px; border-radius: 50%;
+      background: rgba(15, 23, 42, 0.95); border: 3px solid #38bdf8;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; box-shadow: 0 6px 24px rgba(0,0,0,0.6);
     }
     .speedometer.overspeed { border-color: #ef4444; background: rgba(127, 29, 29, 0.95); }
     .speed-val { font-size: 30px; font-weight: 900; line-height: 1; }
     .speed-unit { font-size: 11px; color: #94a3b8; margin-top: 3px; font-weight: 700; }
 
-    .right-actions {
-      pointer-events: auto; display: flex; flex-direction: column; gap: 8px; align-items: flex-end;
-    }
+    .right-actions { pointer-events: auto; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
     .btn-add {
-      background: #ef4444; color: #fff; border: none;
-      padding: 13px 18px; border-radius: 999px; font-size: 14px; font-weight: 800;
-      box-shadow: 0 6px 20px rgba(239, 68, 68, 0.5); cursor: pointer;
+      background: #ef4444; color: #fff; border: none; padding: 13px 18px; border-radius: 999px;
+      font-size: 14px; font-weight: 800; box-shadow: 0 6px 20px rgba(239, 68, 68, 0.5); cursor: pointer;
     }
     .btn-sound {
-      background: rgba(15, 23, 42, 0.92); color: #f8fafc;
-      border: 1px solid #475569; padding: 8px 12px; border-radius: 999px;
-      font-size: 12px; font-weight: 600; cursor: pointer;
+      background: rgba(15, 23, 42, 0.92); color: #f8fafc; border: 1px solid #475569;
+      padding: 8px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer;
     }
 
-    /* Модал за добавяне на камера */
     .modal-backdrop {
       position: fixed; inset: 0; background: rgba(0,0,0,0.75); z-index: 2000;
       display: none; align-items: center; justify-content: center; padding: 16px;
     }
     .modal-backdrop.visible { display: flex; }
-    .modal {
-      background: #1e293b; border: 1px solid #475569; border-radius: 18px;
-      padding: 20px; width: 100%; max-width: 380px;
-    }
+    .modal { background: #1e293b; border: 1px solid #475569; border-radius: 18px; padding: 20px; width: 100%; max-width: 380px; }
     .modal h3 { font-size: 18px; margin-bottom: 14px; }
     .form-group { margin-bottom: 12px; }
     .form-group label { display: block; font-size: 12px; color: #94a3b8; margin-bottom: 5px; }
     .form-group select, .form-group input {
-      width: 100%; padding: 10px; border-radius: 10px;
-      background: #0f172a; border: 1px solid #334155; color: #fff; font-size: 14px;
+      width: 100%; padding: 10px; border-radius: 10px; background: #0f172a; border: 1px solid #334155; color: #fff; font-size: 14px;
     }
     .modal-actions { display: flex; gap: 10px; margin-top: 16px; }
     .modal-actions button { flex: 1; padding: 11px; border-radius: 10px; border: none; font-weight: 700; cursor: pointer; }
     .btn-cancel { background: #334155; color: #e2e8f0; }
     .btn-save { background: #ef4444; color: #fff; }
 
-    /* Маркери на картата */
     .cam-marker {
-      background: #dc2626; color: #fff; border: 2px solid #fff;
-      border-radius: 50%; width: 34px; height: 34px;
-      display: flex; align-items: center; justify-content: center;
+      background: #dc2626; color: #fff; border: 2px solid #fff; border-radius: 50%;
+      width: 34px; height: 34px; display: flex; align-items: center; justify-content: center;
       font-weight: 900; font-size: 12px; box-shadow: 0 3px 10px rgba(0,0,0,0.6);
     }
     .cam-marker.tripod { background: #ea580c; }
     .cam-marker.section { background: #7c3aed; }
     .car-marker {
-      width: 24px; height: 24px; background: #38bdf8;
-      border: 3px solid #fff; border-radius: 50%;
-      box-shadow: 0 0 16px #38bdf8;
+      width: 24px; height: 24px; background: #38bdf8; border: 3px solid #fff;
+      border-radius: 50%; box-shadow: 0 0 16px #38bdf8;
     }
-
-    /* Popup бутони */
     .leaflet-popup-content-wrapper { background: #1e293b; color: #f8fafc; border-radius: 12px; }
     .leaflet-popup-tip { background: #1e293b; }
     .vote-row { display: flex; gap: 6px; margin-top: 8px; }
-    .vote-btn {
-      flex: 1; padding: 5px 8px; border: none; border-radius: 6px;
-      font-size: 12px; font-weight: 700; cursor: pointer;
-    }
+    .vote-btn { flex: 1; padding: 5px 8px; border: none; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; }
     .vote-yes { background: #16a34a; color: #fff; }
     .vote-no { background: #dc2626; color: #fff; }
   </style>
@@ -179,7 +136,6 @@
     </div>
   </div>
 
-  <!-- Предупредителен банер -->
   <div id="alertBanner" class="alert-banner">
     <div id="alertLimit" class="speed-sign">90</div>
     <div class="alert-info">
@@ -189,7 +145,6 @@
     <div class="alert-dist"><span id="alertMeters">450</span><span>метра</span></div>
   </div>
 
-  <!-- Симулатор -->
   <div id="simControls" class="sim-controls">
     <select id="routeSelect" onchange="changeRoute()">
       <option value="pomorie">Път I-9: Бургас – Поморие – Сл. бряг</option>
@@ -213,7 +168,6 @@
     </div>
   </div>
 
-  <!-- Модал за нов сигнал -->
   <div id="addModal" class="modal-backdrop">
     <div class="modal">
       <h3>Нов сигнал на пътя</h3>
@@ -257,14 +211,12 @@
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
-    // Регистрация на Service Worker за PWA / APK
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('./sw.js').catch(() => {});
       });
     }
 
-    // База с реалистични локации на камери в България
     const defaultCameras = [
       { id: 1, lat: 42.5485, lng: 27.5190, type: 'fixed', limit: 90, desc: 'Път I-9 Бургас – Поморие (след Сарафово)', votes: 24 },
       { id: 2, lat: 42.5762, lng: 27.6145, type: 'tripod', limit: 60, desc: 'Път I-9 разклон Поморие / Ахелой', votes: 15 },
@@ -277,7 +229,6 @@
       { id: 9, lat: 43.2046, lng: 27.8920, type: 'fixed', limit: 50, desc: 'Варна – бул. Владислав Варненчик', votes: 34 },
       { id: 10, lat: 42.7350, lng: 23.6890, type: 'tripod', limit: 140, desc: 'АМ Хемус – Витиня (тринога)', votes: 19 }
     ];
-
     let cameras = JSON.parse(localStorage.getItem('bg_radar_cams_v1')) || defaultCameras;
     let map, carMarker, markersLayer;
     let currentPos = { lat: 42.5410, lng: 27.5020 };
@@ -308,7 +259,7 @@
 
     function initMap() {
       map = L.map('map', { zoomControl: false }).setView([currentPos.lat, currentPos.lng], 13);
-      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
         attribution: '&copy; OpenStreetMap'
       }).addTo(map);
