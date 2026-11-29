@@ -229,6 +229,7 @@
       { id: 9, lat: 43.2046, lng: 27.8920, type: 'fixed', limit: 50, desc: 'Варна – бул. Владислав Варненчик', votes: 34 },
       { id: 10, lat: 42.7350, lng: 23.6890, type: 'tripod', limit: 140, desc: 'АМ Хемус – Витиня (тринога)', votes: 19 }
     ];
+
     let cameras = JSON.parse(localStorage.getItem('bg_radar_cams_v1')) || defaultCameras;
     let map, carMarker, markersLayer;
     let currentPos = { lat: 42.5410, lng: 27.5020 };
@@ -259,9 +260,9 @@
 
     function initMap() {
       map = L.map('map', { zoomControl: false }).setView([currentPos.lat, currentPos.lng], 13);
-      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
-        attribution: 'Esri, OpenStreetMap'
+        attribution: '&copy; OpenStreetMap'
       }).addTo(map);
 
       markersLayer = L.layerGroup().addTo(map);
