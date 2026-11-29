@@ -14,7 +14,13 @@
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     body, html { height: 100%; width: 100%; background: #0f172a; color: #f8fafc; overflow: hidden; }
-    #map { height: 100%; width: 100%; z-index: 1; }
+    #map { height: 100%; width: 100%; z-index: 1; transition: filter 0.3s ease; }
+    body.night-mode #map .leaflet-tile-pane {
+      filter: invert(92%) hue-rotate(180deg) brightness(86%) contrast(108%);
+    }
+    body.night-mode #map {
+      background: #0b1220;
+    }
 
     .top-bar {
       position: absolute; top: 10px; left: 10px; right: 10px; z-index: 1000;
@@ -84,22 +90,46 @@
       font-size: 12px; font-weight: 800; cursor: pointer; flex-shrink: 0;
     }
 
+    .avg-speed-bar {
+      position: absolute; top: 124px; left: 10px; right: 10px; z-index: 1001;
+      background: rgba(76, 29, 149, 0.95); border: 1px solid #c4b5fd;
+      border-radius: 14px; padding: 9px 14px; display: none; align-items: center; justify-content: space-between; gap: 8px;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.5);
+    }
+    .avg-speed-bar.visible { display: flex; }
+    .avg-speed-bar.over { background: rgba(153, 27, 27, 0.96); border-color: #fca5a5; }
+    .avg-main { font-size: 13px; font-weight: 800; color: #fff; }
+    .avg-sub { font-size: 11px; color: #ede9fe; margin-top: 2px; }
+    .btn-avg-stop {
+      background: rgba(15, 23, 42, 0.8); color: #fff; border: 1px solid rgba(255,255,255,0.3);
+      padding: 5px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; cursor: pointer;
+    }
+
     .alert-banner {
-      position: absolute; top: 128px; left: 10px; right: 10px; z-index: 1001;
+      position: absolute; top: 184px; left: 10px; right: 10px; z-index: 1001;
       background: linear-gradient(135deg, #991b1b, #dc2626); border: 2px solid #fca5a5;
       border-radius: 18px; padding: 14px 16px; display: none; align-items: center; justify-content: space-between;
       box-shadow: 0 10px 30px rgba(220, 38, 38, 0.55);
+    }
+    .alert-banner.police-alert {
+      background: linear-gradient(135deg, #1e3a8a, #1d4ed8); border-color: #93c5fd;
+      box-shadow: 0 10px 30px rgba(37, 99, 235, 0.55);
     }
     .alert-banner.visible { display: flex; }
     .speed-sign {
       width: 58px; height: 58px; border-radius: 50%; background: #fff; border: 6px solid #dc2626;
       color: #0f172a; font-weight: 900; font-size: 21px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
     }
+    .alert-banner.police-alert .speed-sign {
+      border-color: #2563eb; font-size: 26px;
+    }
     .alert-info { flex: 1; padding: 0 12px; }
     .alert-title { font-size: 16px; font-weight: 800; text-transform: uppercase; }
     .alert-desc { font-size: 13px; color: #fee2e2; margin-top: 2px; }
+    .alert-banner.police-alert .alert-desc { color: #dbeafe; }
     .alert-dist { font-size: 24px; font-weight: 900; text-align: right; white-space: nowrap; }
     .alert-dist span { display: block; font-size: 11px; font-weight: 600; color: #fecaca; }
+    .alert-banner.police-alert .alert-dist span { color: #bfdbfe; }
 
     .sim-controls {
       position: absolute; top: 56px; left: 10px; right: 10px; z-index: 999;
@@ -127,18 +157,16 @@
     .speed-val { font-size: 30px; font-weight: 900; line-height: 1; }
     .speed-unit { font-size: 11px; color: #94a3b8; margin-top: 3px; font-weight: 700; }
 
-    .right-actions { pointer-events: auto; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
-    .btn-recenter {
-      background: rgba(15, 23, 42, 0.92); color: #38bdf8; border: 1px solid #38bdf8;
-      padding: 8px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; cursor: pointer;
+    .right-actions { pointer-events: auto; display: flex; flex-direction: column; gap: 7px; align-items: flex-end; }
+    .mini-row { display: flex; gap: 6px; }
+    .btn-small-pill {
+      background: rgba(15, 23, 42, 0.92); color: #f8fafc; border: 1px solid #475569;
+      padding: 7px 11px; border-radius: 999px; font-size: 12px; font-weight: 700; cursor: pointer;
     }
+    .btn-recenter { color: #38bdf8; border-color: #38bdf8; }
     .btn-add {
       background: #ef4444; color: #fff; border: none; padding: 13px 18px; border-radius: 999px;
       font-size: 14px; font-weight: 800; box-shadow: 0 6px 20px rgba(239, 68, 68, 0.5); cursor: pointer;
-    }
-    .btn-sound {
-      background: rgba(15, 23, 42, 0.92); color: #f8fafc; border: 1px solid #475569;
-      padding: 8px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer;
     }
 
     .modal-backdrop {
@@ -146,16 +174,17 @@
       display: none; align-items: center; justify-content: center; padding: 16px;
     }
     .modal-backdrop.visible { display: flex; }
-    .modal { background: #1e293b; border: 1px solid #475569; border-radius: 18px; padding: 20px; width: 100%; max-width: 380px; }
+    .modal { background: #1e293b; border: 1px solid #475569; border-radius: 18px; padding: 20px; width: 100%; max-width: 390px; }
     .modal h3 { font-size: 18px; margin-bottom: 14px; }
     .form-group { margin-bottom: 12px; }
     .form-group label { display: block; font-size: 12px; color: #94a3b8; margin-bottom: 5px; }
     .form-group select, .form-group input {
       width: 100%; padding: 10px; border-radius: 10px; background: #0f172a; border: 1px solid #334155; color: #fff; font-size: 14px;
     }
-    .modal-actions { display: flex; gap: 10px; margin-top: 16px; }
-    .modal-actions button { flex: 1; padding: 11px; border-radius: 10px; border: none; font-weight: 700; cursor: pointer; }
+    .modal-actions { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+    .modal-actions button { flex: 1; padding: 11px; border-radius: 10px; border: none; font-weight: 700; cursor: pointer; min-width: 90px; }
     .btn-cancel { background: #334155; color: #e2e8f0; }
+    .btn-export { background: #0284c7; color: #fff; }
     .btn-save { background: #ef4444; color: #fff; }
 
     .cam-marker {
@@ -164,6 +193,7 @@
       font-weight: 900; font-size: 12px; box-shadow: 0 3px 10px rgba(0,0,0,0.6);
     }
     .cam-marker.section { background: #7c3aed; }
+    .cam-marker.police { background: #2563eb; font-size: 16px; }
 
     .car-arrow-wrap {
       width: 54px; height: 54px; border-radius: 50%;
@@ -214,6 +244,14 @@
     <button class="btn-clear-route" onclick="clearRoute()">✕ Спри</button>
   </div>
 
+  <div id="avgSpeedBar" class="avg-speed-bar">
+    <div>
+      <div id="avgMainText" class="avg-main">Средна скорост: -- км/ч (Лимит --)</div>
+      <div id="avgSubText" class="avg-sub">Изминато: 0.00 км • Време: 0:00</div>
+    </div>
+    <button class="btn-avg-stop" onclick="stopAvgTracker()">Край</button>
+  </div>
+
   <div id="alertBanner" class="alert-banner">
     <div id="alertLimit" class="speed-sign">90</div>
     <div class="alert-info">
@@ -241,8 +279,11 @@
       <div class="speed-unit">КМ/Ч</div>
     </div>
     <div class="right-actions">
-      <button class="btn-recenter" onclick="recenterMap()">🎯 Център</button>
-      <button id="btnSound" class="btn-sound" onclick="toggleSound()">🔊 Глас: ВКЛ</button>
+      <div class="mini-row">
+        <button id="btnTheme" class="btn-small-pill" onclick="toggleNightMode()">🌙 Нощ</button>
+        <button class="btn-small-pill btn-recenter" onclick="recenterMap()">🎯 Център</button>
+      </div>
+      <button id="btnSound" class="btn-small-pill" onclick="toggleSound()">🔊 Глас: ВКЛ</button>
       <button class="btn-add" onclick="openAddModal()">+ Добави камера</button>
     </div>
   </div>
@@ -251,13 +292,14 @@
     <div class="modal">
       <h3>Нов сигнал на пътя</h3>
       <div class="form-group">
-        <label>Тип контрол</label>
-        <select id="newType">
+        <label>Тип сигнал</label>
+        <select id="newType" onchange="toggleLimitField()">
+          <option value="police">🚓 Полиция / Патрул</option>
           <option value="fixed">Стационарна камера</option>
           <option value="section">Секционен контрол (Средна скорост)</option>
         </select>
       </div>
-      <div class="form-group">
+      <div id="limitGroup" class="form-group" style="display:none;">
         <label>Ограничение на скоростта (км/ч)</label>
         <select id="newLimit">
           <option value="30">30 км/ч</option>
@@ -273,7 +315,7 @@
       </div>
       <div class="form-group">
         <label>Описание / Посока</label>
-        <input id="newDesc" type="text" placeholder="Напр. Посока Бургас, до бензиностанцията" />
+        <input id="newDesc" type="text" placeholder="Напр. Патрул в отбивката / Посока Бургас" />
       </div>
       <div class="form-group">
         <label>Позиция</label>
@@ -284,6 +326,7 @@
       </div>
       <div class="modal-actions">
         <button class="btn-cancel" onclick="closeAddModal()">Отказ</button>
+        <button class="btn-export" onclick="exportAddedCameras()">📋 Копирай нови</button>
         <button class="btn-save" onclick="saveNewCamera()">Запази</button>
       </div>
     </div>
@@ -383,7 +426,7 @@
       { id: 117, lat: 42.5450, lng: 22.9850, type: 'section', limit: 90, desc: 'Средна скорост: Път I-6 (Беланица – Радомир)', votes: 22 }
     ];
 
-    let cameras = JSON.parse(localStorage.getItem('bg_radar_cams_v3')) || defaultCameras;
+    let cameras = JSON.parse(localStorage.getItem('bg_radar_cams_v5')) || defaultCameras;
     let map, carMarker, markersLayer, routeLine, destMarker;
     let currentPos = { lat: 42.5585, lng: 27.6415 };
     let prevPos = null;
@@ -394,6 +437,7 @@
     let simSpeed = 95;
     let simIndex = 0;
     let soundEnabled = true;
+    let nightMode = false;
     let lastBeepTime = 0;
     let lastSpokenKey = '';
     let lastSpokenTime = 0;
@@ -402,6 +446,8 @@
     let routeSteps = [];
     let announcedStepIdx = -1;
     let lastAlertCamId = null;
+    let avgSection = null;
+    let lastAvgWarnTime = 0;
 
     const routes = {
       pomorie: [
@@ -419,7 +465,6 @@
       ]
     };
 
-    // Гласов синтез на български
     function speakBg(text, force = false) {
       if (!soundEnabled || !('speechSynthesis' in window)) return;
       const now = Date.now();
@@ -440,7 +485,6 @@
       } catch (e) {}
     }
 
-    // Гласово разпознаване за търсене на дестинация
     function startVoiceSearch() {
       const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!SpeechRec) {
@@ -524,6 +568,12 @@
       requestWakeLock();
     }
 
+    function toggleNightMode() {
+      nightMode = !nightMode;
+      document.body.classList.toggle('night-mode', nightMode);
+      document.getElementById('btnTheme').textContent = nightMode ? '☀️ Ден' : '🌙 Нощ';
+    }
+
     function recenterMap() {
       map.setView([currentPos.lat, currentPos.lng], 17, { animate: true });
     }
@@ -538,6 +588,11 @@
       return (brng + 360) % 360;
     }
 
+    function angleDiff(a, b) {
+      let diff = Math.abs(a - b) % 360;
+      return diff > 180 ? 360 - diff : diff;
+    }
+
     async function requestWakeLock() {
       try {
         if ('wakeLock' in navigator) {
@@ -546,28 +601,43 @@
       } catch (e) {}
     }
 
+    function getMarkerLabel(cam) {
+      if (cam.type === 'police') return '🚓';
+      return cam.limit;
+    }
+
+    function getTypeTitle(cam) {
+      if (cam.type === 'police') return 'Полиция / Патрул';
+      if (cam.type === 'section') return 'Секционен контрол';
+      return 'Стационарна камера';
+    }
+
     function renderCameras() {
       markersLayer.clearLayers();
       document.getElementById('camCount').textContent = `(${cameras.length})`;
 
       cameras.forEach(cam => {
-        const cls = cam.type === 'section' ? 'cam-marker section' : 'cam-marker';
+        const cls = cam.type === 'police'
+          ? 'cam-marker police'
+          : (cam.type === 'section' ? 'cam-marker section' : 'cam-marker');
+
         const icon = L.divIcon({
           className: cls,
-          html: cam.limit,
+          html: getMarkerLabel(cam),
           iconSize: [34, 34],
           iconAnchor: [17, 17]
         });
 
-        const typeLabel = cam.type === 'section' ? 'Секционен контрол' : 'Стационарна камера';
+        const typeLabel = getTypeTitle(cam);
+        const limitPart = cam.type === 'police' ? '' : ` (${cam.limit} км/ч)`;
         const popupHtml = `
           <div style="min-width:190px;">
-            <strong style="font-size:14px;">${typeLabel} (${cam.limit} км/ч)</strong>
+            <strong style="font-size:14px;">${typeLabel}${limitPart}</strong>
             <div style="font-size:12px; color:#cbd5e1; margin-top:4px;">${cam.desc}</div>
             <div style="font-size:11px; color:#94a3b8; margin-top:4px;">Потвърждения: <b>${cam.votes}</b></div>
             <div class="vote-row">
-              <button class="vote-btn vote-yes" onclick="voteCam(${cam.id}, 1)">👍 Има я</button>
-              <button class="vote-btn vote-no" onclick="voteCam(${cam.id}, -1)">👎 Няма я</button>
+              <button class="vote-btn vote-yes" onclick="voteCam(${cam.id}, 1)">👍 Има го</button>
+              <button class="vote-btn vote-no" onclick="voteCam(${cam.id}, -1)">👎 Няма го</button>
             </div>
           </div>
         `;
@@ -583,7 +653,7 @@
       if (cameras[idx].votes <= -3) {
         cameras.splice(idx, 1);
       }
-      localStorage.setItem('bg_radar_cams_v3', JSON.stringify(cameras));
+      localStorage.setItem('bg_radar_cams_v5', JSON.stringify(cameras));
       renderCameras();
       map.closePopup();
     }
@@ -620,6 +690,62 @@
       } catch (e) {}
     }
 
+    function startAvgTracker(cam) {
+      avgSection = {
+        id: cam.id,
+        limit: cam.limit,
+        desc: cam.desc,
+        startTime: Date.now(),
+        distanceMeters: 0,
+        lastLat: currentPos.lat,
+        lastLng: currentPos.lng
+      };
+      document.getElementById('avgSpeedBar').classList.add('visible');
+      updateAvgTracker(currentPos.lat, currentPos.lng);
+    }
+
+    function stopAvgTracker() {
+      avgSection = null;
+      const bar = document.getElementById('avgSpeedBar');
+      bar.classList.remove('visible');
+      bar.classList.remove('over');
+    }
+
+    function updateAvgTracker(lat, lng) {
+      if (!avgSection) return;
+      const stepDist = getDistanceMeters(avgSection.lastLat, avgSection.lastLng, lat, lng);
+      if (stepDist > 1 && stepDist < 500) {
+        avgSection.distanceMeters += stepDist;
+      }
+      avgSection.lastLat = lat;
+      avgSection.lastLng = lng;
+
+      const elapsedSec = Math.max(1, Math.floor((Date.now() - avgSection.startTime) / 1000));
+      const km = avgSection.distanceMeters / 1000;
+      const hours = elapsedSec / 3600;
+      const avgKmh = km > 0.02 ? Math.round(km / hours) : Math.round(currentSpeed);
+
+      const mins = Math.floor(elapsedSec / 60);
+      const secs = elapsedSec % 60;
+      const timeStr = `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+
+      const bar = document.getElementById('avgSpeedBar');
+      const isOver = avgKmh > avgSection.limit;
+      bar.classList.toggle('over', isOver);
+
+      document.getElementById('avgMainText').textContent = `Средна скорост: ${avgKmh} км/ч (Лимит ${avgSection.limit})`;
+      document.getElementById('avgSubText').textContent = `Изминато: ${km.toFixed(2)} км • Време: ${timeStr}`;
+
+      if (isOver && (Date.now() - lastAvgWarnTime) > 12000) {
+        lastAvgWarnTime = Date.now();
+        speakBg(`Внимание, средната скорост е ${avgKmh} километра в час при лимит ${avgSection.limit}.`);
+      }
+
+      if (avgSection.distanceMeters > 25000) {
+        stopAvgTracker();
+      }
+    }
+
     function updatePosition(lat, lng, speedKmh, gpsHeading = null) {
       if (gpsHeading !== null && !isNaN(gpsHeading)) {
         currentHeading = gpsHeading;
@@ -645,7 +771,8 @@
       const speedBox = document.getElementById('speedometer');
       speedEl.textContent = currentSpeed;
 
-      // Гласови подсказки за завои при активен маршрут
+      updateAvgTracker(lat, lng);
+
       if (activeDest) {
         const remMeters = getDistanceMeters(lat, lng, activeDest.lat, activeDest.lng);
         const remKm = (remMeters / 1000).toFixed(1);
@@ -674,9 +801,17 @@
 
       let nearest = null;
       let minDist = Infinity;
+      const isMovingFast = currentSpeed > 12;
 
       cameras.forEach(cam => {
         const d = getDistanceMeters(lat, lng, cam.lat, cam.lng);
+        if (d > 700) return;
+
+        if (isMovingFast && d > 80) {
+          const bearingToCam = calculateBearing(lat, lng, cam.lat, cam.lng);
+          if (angleDiff(currentHeading, bearingToCam) > 75) return;
+        }
+
         if (d < minDist) {
           minDist = d;
           nearest = cam;
@@ -685,18 +820,31 @@
 
       const banner = document.getElementById('alertBanner');
       if (nearest && minDist <= 700) {
-        const isOver = currentSpeed > nearest.limit;
+        const isPolice = nearest.type === 'police';
+        const isOver = !isPolice && (currentSpeed > nearest.limit);
+
         banner.classList.add('visible');
-        document.getElementById('alertLimit').textContent = nearest.limit;
-        document.getElementById('alertTitle').textContent =
-          nearest.type === 'section' ? 'СЕКЦИОНЕН КОНТРОЛ' : 'КАМЕРА ЗА СКОРОСТ';
+        banner.classList.toggle('police-alert', isPolice);
+
+        document.getElementById('alertLimit').textContent = isPolice ? '🚓' : nearest.limit;
+        document.getElementById('alertTitle').textContent = isPolice
+          ? 'ПОЛИЦИЯ НАПРЕД'
+          : (nearest.type === 'section' ? 'СЕКЦИОНЕН КОНТРОЛ' : 'КАМЕРА ЗА СКОРОСТ');
         document.getElementById('alertDesc').textContent = nearest.desc;
         document.getElementById('alertMeters').textContent = Math.round(minDist);
 
+        if (nearest.type === 'section' && minDist <= 250 && (!avgSection || avgSection.id !== nearest.id)) {
+          startAvgTracker(nearest);
+        }
+
         if (lastAlertCamId !== nearest.id && minDist <= 650) {
           lastAlertCamId = nearest.id;
-          const kind = nearest.type === 'section' ? 'зона за средна скорост' : 'камера за скорост';
-          speakBg(`Внимание, ${kind} с ограничение ${nearest.limit} километра в час.`);
+          if (isPolice) {
+            speakBg('Внимание, полицейски патрул напред.');
+          } else {
+            const kind = nearest.type === 'section' ? 'зона за средна скорост' : 'камера за скорост';
+            speakBg(`Внимание, ${kind} с ограничение ${nearest.limit} километра в час.`);
+          }
         }
 
         if (isOver) speedBox.classList.add('overspeed');
@@ -705,6 +853,7 @@
         playBeep(isOver);
       } else {
         banner.classList.remove('visible');
+        banner.classList.remove('police-alert');
         speedBox.classList.remove('overspeed');
         lastAlertCamId = null;
       }
@@ -902,31 +1051,60 @@
       }
     }
 
-    function openAddModal() { document.getElementById('addModal').classList.add('visible'); }
+    function toggleLimitField() {
+      const type = document.getElementById('newType').value;
+      document.getElementById('limitGroup').style.display = (type === 'police') ? 'none' : 'block';
+    }
+
+    function openAddModal() {
+      toggleLimitField();
+      document.getElementById('addModal').classList.add('visible');
+    }
+
     function closeAddModal() { document.getElementById('addModal').classList.remove('visible'); }
 
     function saveNewCamera() {
       const type = document.getElementById('newType').value;
-      const limit = parseInt(document.getElementById('newLimit').value, 10);
-      const desc = document.getElementById('newDesc').value.trim() || 'Добавена от потребител';
+      const limit = type === 'police' ? 0 : parseInt(document.getElementById('newLimit').value, 10);
+      const defaultDesc = type === 'police' ? 'Полицейски патрул' : 'Добавена от потребител';
+      const desc = document.getElementById('newDesc').value.trim() || defaultDesc;
       const posMode = document.getElementById('newPosMode').value;
 
       const target = posMode === 'center' ? map.getCenter() : currentPos;
 
       cameras.push({
         id: Date.now(),
-        lat: target.lat,
-        lng: target.lng,
+        lat: Number(target.lat.toFixed(6)),
+        lng: Number(target.lng.toFixed(6)),
         type,
         limit,
         desc,
         votes: 1
       });
 
-      localStorage.setItem('bg_radar_cams_v3', JSON.stringify(cameras));
+      localStorage.setItem('bg_radar_cams_v5', JSON.stringify(cameras));
       renderCameras();
       closeAddModal();
       document.getElementById('newDesc').value = '';
+    }
+
+    function exportAddedCameras() {
+      const defaultIds = new Set(defaultCameras.map(c => c.id));
+      const customOnes = cameras.filter(c => !defaultIds.has(c.id));
+      if (customOnes.length === 0) {
+        alert('Нямаш ръчно добавени нови сигнали за експортиране.');
+        return;
+      }
+      const formatted = customOnes.map(c => JSON.stringify(c)).join(',\n');
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(formatted).then(() => {
+          alert(`Копирани са ${customOnes.length} нови сигнала в клипборда за поставяне в GitHub.`);
+        }).catch(() => {
+          prompt('Копирай новите сигнали:', formatted);
+        });
+      } else {
+        prompt('Копирай новите сигнали:', formatted);
+      }
     }
 
     window.onload = initMap;
