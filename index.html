@@ -7,19 +7,16 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>BG Radar - Гласова Навигация и Камери</title>
+  <title>BG Radar 3D - Гласова Навигация и Камери</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     body, html { height: 100%; width: 100%; background: #0f172a; color: #f8fafc; overflow: hidden; }
-    #map { height: 100%; width: 100%; z-index: 1; transition: filter 0.3s ease; }
-    body.night-mode #map .leaflet-tile-pane {
-      filter: invert(92%) hue-rotate(180deg) brightness(86%) contrast(108%);
-    }
-    body.night-mode #map {
-      background: #0b1220;
+    #map { height: 100%; width: 100%; z-index: 1; }
+    body.night-mode #map canvas {
+      filter: invert(90%) hue-rotate(180deg) brightness(86%) contrast(108%);
     }
 
     .top-bar {
@@ -172,6 +169,8 @@
       background: rgba(15, 23, 42, 0.92); color: #f8fafc; border: 1px solid #475569;
       padding: 7px 11px; border-radius: 999px; font-size: 12px; font-weight: 700; cursor: pointer;
     }
+    .btn-3d { color: #a78bfa; border-color: #a78bfa; }
+    .btn-3d.active { background: #5b21b6; color: #fff; border-color: #c4b5fd; }
     .btn-recenter { color: #38bdf8; border-color: #38bdf8; }
     .btn-add {
       background: #ef4444; color: #fff; border: none; padding: 13px 18px; border-radius: 999px;
@@ -199,25 +198,32 @@
     .cam-marker {
       background: #dc2626; color: #fff; border: 2px solid #fff; border-radius: 50%;
       width: 34px; height: 34px; display: flex; align-items: center; justify-content: center;
-      font-weight: 900; font-size: 12px; box-shadow: 0 3px 10px rgba(0,0,0,0.6);
+      font-weight: 900; font-size: 12px; box-shadow: 0 3px 10px rgba(0,0,0,0.65); cursor: pointer;
     }
     .cam-marker.section { background: #7c3aed; }
     .cam-marker.police { background: #2563eb; font-size: 16px; }
 
     .car-arrow-wrap {
-      width: 54px; height: 54px; border-radius: 50%;
-      background: rgba(56, 189, 248, 0.22);
+      width: 56px; height: 56px; border-radius: 50%;
+      background: rgba(56, 189, 248, 0.25);
+      border: 2px solid rgba(56, 189, 248, 0.45);
       display: flex; align-items: center; justify-content: center;
+      pointer-events: none;
     }
     .car-arrow-inner {
       width: 40px; height: 40px;
       display: flex; align-items: center; justify-content: center;
-      transition: transform 0.35s linear;
-      filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.65));
+      transition: transform 0.25s linear;
+      filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.75));
     }
 
-    .leaflet-popup-content-wrapper { background: #1e293b; color: #f8fafc; border-radius: 12px; }
-    .leaflet-popup-tip { background: #1e293b; }
+    .maplibregl-popup-content {
+      background: #1e293b !important; color: #f8fafc !important;
+      border-radius: 12px !important; padding: 12px !important;
+      border: 1px solid #475569;
+    }
+    .maplibregl-popup-tip { border-top-color: #1e293b !important; border-bottom-color: #1e293b !important; }
+    .maplibregl-popup-close-button { color: #cbd5e1 !important; font-size: 18px; padding: 4px 8px; }
     .vote-row { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
     .vote-btn { flex: 1; padding: 6px 8px; border: none; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; min-width: 75px; }
     .vote-yes { background: #16a34a; color: #fff; }
@@ -228,7 +234,7 @@
 <body>
 
   <div class="top-bar">
-    <div class="pill">📡 BG Radar <span id="camCount" style="color:#38bdf8;"></span> <span id="osmStatus" style="font-size:10px; color:#94a3b8;"></span></div>
+    <div class="pill">📡 BG Radar 3D <span id="camCount" style="color:#38bdf8;"></span> <span id="osmStatus" style="font-size:10px; color:#94a3b8;"></span></div>
     <div style="display:flex; gap:5px;">
       <button id="btnNav" class="btn btn-nav" onclick="toggleNavPanel()">🧭 Накъде?</button>
       <button id="btnGps" class="btn btn-gps" onclick="toggleGps()">📍 GPS</button>
@@ -293,6 +299,7 @@
     </div>
     <div class="right-actions">
       <div class="mini-row">
+        <button id="btn3D" class="btn-small-pill btn-3d active" onclick="toggle3D()">🧊 3D</button>
         <button id="btnTheme" class="btn-small-pill" onclick="toggleNightMode()">🌙 Нощ</button>
         <button class="btn-small-pill btn-recenter" onclick="recenterMap()">🎯 Център</button>
       </div>
@@ -345,7 +352,7 @@
     </div>
   </div>
 
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
@@ -440,11 +447,13 @@
     ];
 
     let cameras = JSON.parse(localStorage.getItem('bg_radar_cams_v7')) || defaultCameras;
-    let map, carMarker, markersLayer, routeLine, destMarker;
+    let map, carMarker, destMarker;
+    let camMarkers = [];
     let currentPos = { lat: 42.5585, lng: 27.6415 };
     let prevPos = null;
     let currentHeading = 0;
     let currentSpeed = 0;
+    let is3D = true;
     let gpsWatchId = null;
     let simInterval = null;
     let simSpeed = 95;
@@ -651,38 +660,85 @@
       return `Продължете направо${road}`;
     }
 
-    function createArrowHtml(angle) {
-      return `
-        <div class="car-arrow-wrap">
-          <div id="carArrowInner" class="car-arrow-inner" style="transform: rotate(${angle}deg);">
-            <svg width="36" height="36" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path d="M32 6L54 54L32 43L10 54L32 6Z" fill="#06b6d4" stroke="#ffffff" stroke-width="5" stroke-linejoin="round"/>
-            </svg>
-          </div>
+    function createCarElement() {
+      const wrap = document.createElement('div');
+      wrap.className = 'car-arrow-wrap';
+      wrap.innerHTML = `
+        <div id="carArrowInner" class="car-arrow-inner">
+          <svg width="36" height="36" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M32 6L54 54L32 43L10 54L32 6Z" fill="#06b6d4" stroke="#ffffff" stroke-width="5" stroke-linejoin="round"/>
+          </svg>
         </div>
       `;
+      return wrap;
     }
 
     function initMap() {
-      map = L.map('map', { zoomControl: false }).setView([currentPos.lat, currentPos.lng], 17);
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        attribution: '&copy; OpenStreetMap'
-      }).addTo(map);
-
-      markersLayer = L.layerGroup().addTo(map);
-      const carIcon = L.divIcon({
-        className: '',
-        html: createArrowHtml(0),
-        iconSize: [54, 54],
-        iconAnchor: [27, 27]
+      map = new maplibregl.Map({
+        container: 'map',
+        style: 'https://tiles.openfreemap.org/styles/liberty',
+        center: [currentPos.lng, currentPos.lat],
+        zoom: 16.5,
+        pitch: 58,
+        bearing: 0,
+        maxPitch: 75,
+        attributionControl: false
       });
-      carMarker = L.marker([currentPos.lat, currentPos.lng], { icon: carIcon, zIndexOffset: 1000 }).addTo(map);
+
+      map.on('load', () => {
+        if (!map.getSource('route-src')) {
+          map.addSource('route-src', {
+            type: 'geojson',
+            data: { type: 'FeatureCollection', features: [] }
+          });
+          map.addLayer({
+            id: 'route-line-casing',
+            type: 'line',
+            source: 'route-src',
+            layout: { 'line-join': 'round', 'line-cap': 'round' },
+            paint: { 'line-color': '#0f172a', 'line-width': 11, 'line-opacity': 0.85 }
+          });
+          map.addLayer({
+            id: 'route-line-layer',
+            type: 'line',
+            source: 'route-src',
+            layout: { 'line-join': 'round', 'line-cap': 'round' },
+            paint: { 'line-color': '#38bdf8', 'line-width': 7, 'line-opacity': 0.95 }
+          });
+        }
+      });
+
+      carMarker = new maplibregl.Marker({
+        element: createCarElement(),
+        anchor: 'center',
+        pitchAlignment: 'map',
+        rotationAlignment: 'map'
+      })
+        .setLngLat([currentPos.lng, currentPos.lat])
+        .addTo(map);
 
       renderCameras();
       requestWakeLock();
       loadBulgariaOsmCameras();
       toggleGps(true);
+    }
+
+    function toggle3D() {
+      is3D = !is3D;
+      const btn = document.getElementById('btn3D');
+      btn.classList.toggle('active', is3D);
+      btn.textContent = is3D ? '🧊 3D' : '🗺️ 2D';
+
+      map.easeTo({
+        pitch: is3D ? 58 : 0,
+        bearing: is3D ? currentHeading : 0,
+        duration: 500
+      });
+
+      const arrowEl = document.getElementById('carArrowInner');
+      if (arrowEl) {
+        arrowEl.style.transform = is3D ? 'rotate(0deg)' : `rotate(${currentHeading}deg)`;
+      }
     }
 
     function toggleNightMode() {
@@ -692,7 +748,13 @@
     }
 
     function recenterMap() {
-      map.setView([currentPos.lat, currentPos.lng], 17, { animate: true });
+      map.easeTo({
+        center: [currentPos.lng, currentPos.lat],
+        zoom: 16.5,
+        pitch: is3D ? 58 : 0,
+        bearing: is3D ? currentHeading : 0,
+        duration: 500
+      });
     }
 
     function calculateBearing(lat1, lon1, lat2, lon2) {
@@ -730,20 +792,16 @@
     }
 
     function renderCameras() {
-      markersLayer.clearLayers();
+      camMarkers.forEach(m => m.remove());
+      camMarkers = [];
       document.getElementById('camCount').textContent = `(${cameras.length})`;
 
       cameras.forEach(cam => {
-        const cls = cam.type === 'police'
+        const el = document.createElement('div');
+        el.className = cam.type === 'police'
           ? 'cam-marker police'
           : (cam.type === 'section' ? 'cam-marker section' : 'cam-marker');
-
-        const icon = L.divIcon({
-          className: cls,
-          html: getMarkerLabel(cam),
-          iconSize: [34, 34],
-          iconAnchor: [17, 17]
-        });
+        el.textContent = getMarkerLabel(cam);
 
         const typeLabel = getTypeTitle(cam);
         const limitPart = cam.type === 'police' ? '' : ` (${cam.limit} км/ч)`;
@@ -764,8 +822,18 @@
           </div>
         `;
 
-        L.marker([cam.lat, cam.lng], { icon }).bindPopup(popupHtml).addTo(markersLayer);
+        const popup = new maplibregl.Popup({ offset: 20, closeButton: true }).setHTML(popupHtml);
+        const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
+          .setLngLat([cam.lng, cam.lat])
+          .setPopup(popup)
+          .addTo(map);
+
+        camMarkers.push(marker);
       });
+    }
+
+    function closeAllPopups() {
+      document.querySelectorAll('.maplibregl-popup').forEach(p => p.remove());
     }
 
     function removeCam(id) {
@@ -777,7 +845,7 @@
         document.getElementById('alertBanner').classList.remove('police-alert');
       }
       renderCameras();
-      map.closePopup();
+      closeAllPopups();
     }
 
     function voteCam(id, delta) {
@@ -789,7 +857,7 @@
       }
       localStorage.setItem('bg_radar_cams_v7', JSON.stringify(cameras));
       renderCameras();
-      map.closePopup();
+      closeAllPopups();
     }
 
     function getDistanceMeters(lat1, lon1, lat2, lon2) {
@@ -893,13 +961,19 @@
       currentPos = { lat, lng };
       currentSpeed = Math.round(speedKmh || 0);
 
-      carMarker.setLatLng([lat, lng]);
+      carMarker.setLngLat([lng, lat]);
       const arrowEl = document.getElementById('carArrowInner');
       if (arrowEl) {
-        arrowEl.style.transform = `rotate(${currentHeading}deg)`;
+        arrowEl.style.transform = is3D ? 'rotate(0deg)' : `rotate(${currentHeading}deg)`;
       }
 
-      map.panTo([lat, lng], { animate: true, duration: 0.45 });
+      map.easeTo({
+        center: [lng, lat],
+        bearing: is3D ? currentHeading : 0,
+        pitch: is3D ? 58 : 0,
+        duration: 450,
+        easing: t => t
+      });
 
       const speedEl = document.getElementById('speedVal');
       const speedBox = document.getElementById('speedometer');
@@ -1032,12 +1106,24 @@
       }
     }
 
+    function setRouteGeoJson(geometry, color) {
+      const src = map.getSource('route-src');
+      if (src) {
+        src.setData({
+          type: 'FeatureCollection',
+          features: geometry ? [{ type: 'Feature', geometry }] : []
+        });
+      }
+      if (map.getLayer('route-line-layer') && color) {
+        map.setPaintProperty('route-line-layer', 'line-color', color);
+      }
+    }
+
     function applySelectedRoute(idx, shouldSpeak = false) {
       const route = availableRoutes[idx];
       if (!route || !activeDest) return;
       selectedRouteIdx = idx;
 
-      const coords = route.geometry.coordinates.map(c => [c[1], c[0]]);
       routeSteps = [];
       announcedStepIdx = -1;
       if (route.legs && route.legs[0] && route.legs[0].steps) {
@@ -1053,12 +1139,7 @@
         });
       }
 
-      if (routeLine) map.removeLayer(routeLine);
-      routeLine = L.polyline(coords, {
-        color: route.tagType === 'shortest' ? '#fbbf24' : '#38bdf8',
-        weight: 7,
-        opacity: 0.92
-      }).addTo(map);
+      setRouteGeoJson(route.geometry, route.tagType === 'shortest' ? '#fbbf24' : '#38bdf8');
 
       const km = (route.distance / 1000).toFixed(1);
       const mins = Math.round(route.duration / 60);
@@ -1136,16 +1217,22 @@
           };
         });
 
-        if (destMarker) map.removeLayer(destMarker);
-        destMarker = L.marker([destLat, destLng]).addTo(map).bindPopup(`🏁 ${destName}`).openPopup();
+        if (destMarker) destMarker.remove();
+        const destPopup = new maplibregl.Popup({ offset: 20 }).setHTML(`🏁 ${destName}`);
+        destMarker = new maplibregl.Marker({ color: '#10b981' })
+          .setLngLat([destLng, destLat])
+          .setPopup(destPopup)
+          .addTo(map);
         activeDest = { lat: destLat, lng: destLng, name: destName };
 
         applySelectedRoute(fastestIdx, true);
 
-        if (routeLine) {
-          map.fitBounds(routeLine.getBounds(), { padding: [60, 60] });
+        const coords = rawRoutes[fastestIdx].geometry.coordinates;
+        if (coords && coords.length > 1) {
+          const bounds = coords.reduce((b, c) => b.extend(c), new maplibregl.LngLatBounds(coords[0], coords[0]));
+          map.fitBounds(bounds, { padding: 70, pitch: 0, duration: 700 });
           setTimeout(() => {
-            map.setView([currentPos.lat, currentPos.lng], 17, { animate: true });
+            recenterMap();
           }, 2200);
         }
       } catch (e) {
@@ -1154,8 +1241,8 @@
     }
 
     function clearRoute() {
-      if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
-      if (destMarker) { map.removeLayer(destMarker); destMarker = null; }
+      setRouteGeoJson(null, null);
+      if (destMarker) { destMarker.remove(); destMarker = null; }
       activeDest = null;
       availableRoutes = [];
       selectedRouteIdx = 0;
@@ -1184,7 +1271,6 @@
 
       btn.classList.add('active');
       btn.textContent = '📍 GPS ВКЛ';
-      map.setZoom(17);
 
       gpsWatchId = navigator.geolocation.watchPosition(
         (pos) => {
@@ -1222,7 +1308,6 @@
       btn.classList.add('active');
       panel.classList.add('visible');
       simIndex = 0;
-      map.setZoom(16);
 
       simInterval = setInterval(() => {
         const routeKey = document.getElementById('routeSelect').value;
