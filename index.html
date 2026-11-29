@@ -112,7 +112,6 @@
       width: 34px; height: 34px; display: flex; align-items: center; justify-content: center;
       font-weight: 900; font-size: 12px; box-shadow: 0 3px 10px rgba(0,0,0,0.6);
     }
-    .cam-marker.tripod { background: #ea580c; }
     .cam-marker.section { background: #7c3aed; }
     .car-marker {
       width: 24px; height: 24px; background: #38bdf8; border: 3px solid #fff;
@@ -174,7 +173,6 @@
       <div class="form-group">
         <label>Тип контрол</label>
         <select id="newType">
-          <option value="tripod">Тринога / Мобилен патрул</option>
           <option value="fixed">Стационарна камера</option>
           <option value="section">Секционен контрол (Средна скорост)</option>
         </select>
@@ -182,6 +180,8 @@
       <div class="form-group">
         <label>Ограничение на скоростта (км/ч)</label>
         <select id="newLimit">
+          <option value="30">30 км/ч</option>
+          <option value="40">40 км/ч</option>
           <option value="50">50 км/ч (Населено място)</option>
           <option value="60">60 км/ч</option>
           <option value="70">70 км/ч</option>
@@ -217,20 +217,96 @@
       });
     }
 
+    // Стационарни камери за скорост и отсечки за средна скорост (без мобилни триноги)
     const defaultCameras = [
-      { id: 1, lat: 42.5485, lng: 27.5190, type: 'fixed', limit: 90, desc: 'Път I-9 Бургас – Поморие (след Сарафово)', votes: 24 },
-      { id: 2, lat: 42.5762, lng: 27.6145, type: 'tripod', limit: 60, desc: 'Път I-9 разклон Поморие / Ахелой', votes: 15 },
-      { id: 3, lat: 42.6520, lng: 27.6980, type: 'fixed', limit: 60, desc: 'Слънчев бряг – Ахелой (стационарна)', votes: 31 },
-      { id: 4, lat: 42.5122, lng: 27.4320, type: 'fixed', limit: 50, desc: 'Бургас – бул. Стефан Стамболов', votes: 42 },
-      { id: 5, lat: 42.6480, lng: 23.4350, type: 'fixed', limit: 140, desc: 'АМ Тракия км 5 (изход София)', votes: 58 },
-      { id: 6, lat: 42.4410, lng: 24.3120, type: 'section', limit: 140, desc: 'АМ Тракия – Пазарджик (Секционен контрол)', votes: 39 },
-      { id: 7, lat: 42.2480, lng: 24.7560, type: 'fixed', limit: 140, desc: 'АМ Тракия – Пловдив Север', votes: 47 },
-      { id: 8, lat: 42.6285, lng: 23.3610, type: 'fixed', limit: 80, desc: 'София – Околовръстен път (Младост)', votes: 63 },
-      { id: 9, lat: 43.2046, lng: 27.8920, type: 'fixed', limit: 50, desc: 'Варна – бул. Владислав Варненчик', votes: 34 },
-      { id: 10, lat: 42.7350, lng: 23.6890, type: 'tripod', limit: 140, desc: 'АМ Хемус – Витиня (тринога)', votes: 19 }
+      { id: 1, lat: 42.5485, lng: 27.5190, type: 'fixed', limit: 90, desc: 'Поморие – път I-9 (E87) при Поморие', votes: 24 },
+      { id: 2, lat: 42.6520, lng: 27.6980, type: 'fixed', limit: 60, desc: 'Несебър – път I-9 (E87), Слънчев бряг, кв. Камелия', votes: 31 },
+      { id: 3, lat: 42.5122, lng: 27.4320, type: 'fixed', limit: 80, desc: 'Бургас – път I-6 (E773), северозападно от града', votes: 42 },
+      { id: 4, lat: 42.4950, lng: 27.4480, type: 'fixed', limit: 80, desc: 'Бургас – път I-9 (E87), ул. „Тодор Александров“, кв. Акациите', votes: 29 },
+      { id: 5, lat: 42.5480, lng: 27.1860, type: 'fixed', limit: 60, desc: 'Айтос – път III-208, Емировски квартал', votes: 18 },
+      { id: 6, lat: 42.3880, lng: 27.6120, type: 'fixed', limit: 60, desc: 'Атия – път II-99, при Атия', votes: 21 },
+      { id: 7, lat: 42.7780, lng: 27.8820, type: 'fixed', limit: 50, desc: 'Обзор – път I-9 (E87)', votes: 25 },
+      { id: 8, lat: 43.2490, lng: 27.8520, type: 'fixed', limit: 50, desc: 'Варна – бул. „Васил Левски“, ж.к. „Св. Иван Рилски“', votes: 36 },
+      { id: 9, lat: 43.2250, lng: 27.8320, type: 'fixed', limit: 50, desc: 'Варна – път I-2, кв. Кайсиева градина', votes: 33 },
+      { id: 10, lat: 43.2046, lng: 27.8920, type: 'fixed', limit: 50, desc: 'Варна – ул. „Девня“', votes: 34 },
+      { id: 11, lat: 43.2480, lng: 27.7150, type: 'fixed', limit: 60, desc: 'Аксаково – път II-29, ж.к. Самолета', votes: 22 },
+      { id: 12, lat: 43.0950, lng: 27.8450, type: 'fixed', limit: 60, desc: 'Близнаци – път I-9 (E87), при Долен Близнак', votes: 19 },
+      { id: 13, lat: 43.2710, lng: 26.9360, type: 'fixed', limit: 60, desc: 'Шумен – път I-2 / I-7, северно от града', votes: 27 },
+      { id: 14, lat: 43.2550, lng: 27.1450, type: 'fixed', limit: 90, desc: 'Радко Димитриево – път II-73', votes: 16 },
+      { id: 15, lat: 43.2250, lng: 26.5720, type: 'fixed', limit: 60, desc: 'Търговище – път I-4 (E772), кв. Малчо Малчев', votes: 20 },
+      { id: 16, lat: 43.8350, lng: 25.9650, type: 'fixed', limit: 60, desc: 'Русе – бул. „България“ (път I-2), ж.к. Родина 2', votes: 31 },
+      { id: 17, lat: 43.0780, lng: 25.6290, type: 'fixed', limit: 40, desc: 'Присово – път I-5 (E85)', votes: 28 },
+      { id: 18, lat: 43.0420, lng: 25.6350, type: 'fixed', limit: 60, desc: 'Шереметя – път I-4 (E772)', votes: 23 },
+      { id: 19, lat: 43.1320, lng: 25.8540, type: 'fixed', limit: 60, desc: 'Джулюница – път I-4 (E772)', votes: 15 },
+      { id: 20, lat: 42.8740, lng: 25.3180, type: 'fixed', limit: 50, desc: 'Габрово – Търновско шосе (път I-5), кв. Бойката', votes: 26 },
+      { id: 21, lat: 42.9050, lng: 25.5450, type: 'fixed', limit: 90, desc: 'Голец – път I-4 (E772)', votes: 17 },
+      { id: 22, lat: 42.9180, lng: 25.1020, type: 'fixed', limit: 50, desc: 'Севлиево – ул. „Стефан Пешев“ (път II-44)', votes: 24 },
+      { id: 23, lat: 43.0250, lng: 24.8450, type: 'fixed', limit: 60, desc: 'Момин сбор – път I-4 (E772)', votes: 14 },
+      { id: 24, lat: 43.0450, lng: 24.7150, type: 'fixed', limit: 60, desc: 'Малиново – път I-4 (E772)', votes: 13 },
+      { id: 25, lat: 43.0850, lng: 24.6450, type: 'fixed', limit: 50, desc: 'Микре – път I-4 (E772)', votes: 19 },
+      { id: 26, lat: 43.4170, lng: 24.6060, type: 'fixed', limit: 90, desc: 'Плевен – път I-3 (E83), ж.к. Сторгозия', votes: 32 },
+      { id: 27, lat: 42.4250, lng: 26.6250, type: 'fixed', limit: 50, desc: 'Нова Загора – път II-66, кв. Шести', votes: 21 },
+      { id: 28, lat: 42.5420, lng: 26.4450, type: 'fixed', limit: 60, desc: 'Крушаре – път II-53', votes: 16 },
+      { id: 29, lat: 42.3450, lng: 26.5120, type: 'fixed', limit: 50, desc: 'Подслон – път II-66', votes: 12 },
+      { id: 30, lat: 42.1480, lng: 26.5720, type: 'fixed', limit: 50, desc: 'Елхово – път I-7', votes: 18 },
+      { id: 31, lat: 42.4250, lng: 25.6250, type: 'fixed', limit: 60, desc: 'Стара Загора – Новозагорско шосе (път II-66), кв. Зора', votes: 29 },
+      { id: 32, lat: 42.4050, lng: 25.6650, type: 'fixed', limit: 50, desc: 'Стара Загора – бул. „Св. Патриарх Евтимий“ (път I-5), кв. Кольо Ганчев', votes: 25 },
+      { id: 33, lat: 42.3680, lng: 25.6350, type: 'fixed', limit: 60, desc: 'Загоре – път I-5 (E85), южно от Стара Загора', votes: 22 },
+      { id: 34, lat: 42.3450, lng: 25.8850, type: 'fixed', limit: 50, desc: 'Съдиево – път II-66 (североизточна камера)', votes: 17 },
+      { id: 35, lat: 42.3380, lng: 25.8750, type: 'fixed', limit: 50, desc: 'Съдиево – път II-66 (югозападна камера)', votes: 17 },
+      { id: 36, lat: 42.1350, lng: 24.7950, type: 'fixed', limit: 50, desc: 'Пловдив – бул. „Санкт Петербург“, ж.к. Тракия', votes: 38 },
+      { id: 37, lat: 42.1450, lng: 24.7450, type: 'fixed', limit: 40, desc: 'Пловдив – ул. „Гладстон“, Капана', votes: 27 },
+      { id: 38, lat: 42.1410, lng: 24.7520, type: 'fixed', limit: 40, desc: 'Пловдив – ул. „Гладстон“, при Гроздов пазар', votes: 26 },
+      { id: 39, lat: 42.0850, lng: 24.8150, type: 'fixed', limit: 60, desc: 'Крумово – Асеновградско шосе (път II-86), при Крумово', votes: 24 },
+      { id: 40, lat: 41.8480, lng: 24.5950, type: 'fixed', limit: 40, desc: 'Хвойна – път II-86', votes: 15 },
+      { id: 41, lat: 42.1850, lng: 24.3350, type: 'fixed', limit: 90, desc: 'Пазарджик – път I-8, източно от града', votes: 30 },
+      { id: 42, lat: 42.1820, lng: 24.1450, type: 'fixed', limit: 50, desc: 'Попинци – път II-37', votes: 14 },
+      { id: 43, lat: 41.9480, lng: 24.2250, type: 'fixed', limit: 60, desc: 'Батак – път II-37, ул. „Антонивановци“', votes: 16 },
+      { id: 44, lat: 42.6450, lng: 24.5150, type: 'fixed', limit: 50, desc: 'Баня (община Карлово) – път II-64', votes: 18 },
+      { id: 45, lat: 42.7050, lng: 24.1850, type: 'fixed', limit: 60, desc: 'Мирково – път I-6', votes: 20 },
+      { id: 46, lat: 42.7020, lng: 24.0750, type: 'fixed', limit: 50, desc: 'Челопеч – път I-6', votes: 19 },
+      { id: 47, lat: 42.6050, lng: 23.0350, type: 'fixed', limit: 80, desc: 'Перник – бул. „Скоростна магистрала“ (път I-6), кв. Изток', votes: 31 },
+      { id: 48, lat: 42.0180, lng: 23.0950, type: 'fixed', limit: 60, desc: 'Благоевград – път I-1 (E79), кв. Грамада', votes: 25 },
+      { id: 49, lat: 41.9950, lng: 23.0850, type: 'fixed', limit: 60, desc: 'Благоевград – път I-1 (E79), южно от града', votes: 23 },
+      { id: 50, lat: 41.7320, lng: 23.1550, type: 'fixed', limit: 30, desc: 'Кресна – път I-1 (E79), ул. „Македония“', votes: 28 },
+      { id: 51, lat: 42.6480, lng: 23.4350, type: 'fixed', limit: 140, desc: 'АМ Тракия – при Полско Пъдарево', votes: 58 },
+      { id: 52, lat: 42.4410, lng: 24.3120, type: 'fixed', limit: 140, desc: 'АМ Тракия – при Щърково', votes: 46 },
+      { id: 53, lat: 42.2480, lng: 24.7560, type: 'fixed', limit: 140, desc: 'АМ Тракия – при Радиново (западна камера)', votes: 47 },
+      { id: 54, lat: 42.2520, lng: 24.7680, type: 'fixed', limit: 140, desc: 'АМ Тракия – при Радиново (източна камера)', votes: 45 },
+      { id: 55, lat: 42.5850, lng: 23.8150, type: 'fixed', limit: 140, desc: 'АМ Тракия – при Ихтиман', votes: 41 },
+      { id: 56, lat: 42.9050, lng: 23.7950, type: 'fixed', limit: 140, desc: 'АМ Хемус – при Ботевград', votes: 39 },
+      { id: 57, lat: 42.6285, lng: 23.3610, type: 'fixed', limit: 80, desc: 'София – Околовръстен път, при Симеоново', votes: 63 },
+      { id: 58, lat: 42.6390, lng: 23.4620, type: 'fixed', limit: 90, desc: 'София – Околовръстен път, при Казичене', votes: 52 },
+      { id: 59, lat: 42.6340, lng: 23.2820, type: 'fixed', limit: 80, desc: 'София – Околовръстен път, при Киноцентъра', votes: 49 },
+      { id: 60, lat: 42.6440, lng: 23.3760, type: 'fixed', limit: 50, desc: 'София – бул. „Александър Малинов“, ж.к. Младост 2', votes: 44 },
+      { id: 61, lat: 42.6880, lng: 23.3420, type: 'fixed', limit: 50, desc: 'София – бул. „Пейо К. Яворов“', votes: 40 },
+      { id: 62, lat: 42.7120, lng: 23.3020, type: 'fixed', limit: 50, desc: 'София – бул. „Сливница“, ж.к. Света Троица', votes: 43 },
+      { id: 63, lat: 42.6820, lng: 23.3520, type: 'fixed', limit: 80, desc: 'София – бул. „Цариградско шосе“, ж.к. Яворов', votes: 55 },
+      { id: 64, lat: 42.6620, lng: 23.3780, type: 'fixed', limit: 80, desc: 'София – бул. „Цариградско шосе“, мост „Тех Парк“', votes: 51 },
+      { id: 65, lat: 42.6950, lng: 23.3280, type: 'fixed', limit: 50, desc: 'София – бул. „Цариградско шосе“, район Средец', votes: 37 },
+      { id: 66, lat: 42.6760, lng: 23.3180, type: 'fixed', limit: 50, desc: 'София – бул. „Черни връх“, Лозенец', votes: 42 },
+
+      // Секционен контрол (средна скорост – ТОЛ рамки по магистрали и главни пътища)
+      { id: 101, lat: 42.4410, lng: 24.3120, type: 'section', limit: 140, desc: 'Средна скорост: АМ Тракия (Щърково – Цалапица)', votes: 39 },
+      { id: 102, lat: 42.2550, lng: 24.6850, type: 'section', limit: 140, desc: 'Средна скорост: АМ Тракия (Радиново – Царацово – Трилистник)', votes: 44 },
+      { id: 103, lat: 42.2650, lng: 24.9850, type: 'section', limit: 140, desc: 'Средна скорост: АМ Тракия (Трилистник – Опълченец)', votes: 36 },
+      { id: 104, lat: 43.2350, lng: 27.6850, type: 'section', limit: 140, desc: 'Средна скорост: АМ Хемус (Девня – Игнатиево)', votes: 35 },
+      { id: 105, lat: 43.2650, lng: 27.0850, type: 'section', limit: 140, desc: 'Средна скорост: АМ Хемус (Белокопитово – Каспичан)', votes: 33 },
+      { id: 106, lat: 42.6950, lng: 23.1850, type: 'section', limit: 140, desc: 'Средна скорост: АМ Струма (София – тунел „Мало Бучино“)', votes: 41 },
+      { id: 107, lat: 41.5850, lng: 23.2750, type: 'section', limit: 140, desc: 'Средна скорост: АМ Струма (Сандански – Дамяница)', votes: 29 },
+      { id: 108, lat: 42.0250, lng: 23.0850, type: 'section', limit: 140, desc: 'Средна скорост: АМ Струма (Българчево – Покровник)', votes: 27 },
+      { id: 109, lat: 41.8850, lng: 25.8450, type: 'section', limit: 140, desc: 'Средна скорост: АМ Марица (Харманли – Любимец – Свиленград)', votes: 32 },
+      { id: 110, lat: 42.7550, lng: 23.3850, type: 'section', limit: 120, desc: 'Средна скорост: Северна скоростна тангента (Илиянци – Чепинци)', votes: 48 },
+      { id: 111, lat: 42.2250, lng: 23.0650, type: 'section', limit: 90, desc: 'Средна скорост: Път I-1 (Слатино – Кочериново)', votes: 25 },
+      { id: 112, lat: 43.2650, lng: 27.1850, type: 'section', limit: 90, desc: 'Средна скорост: Път I-2 (Струйно – Шумен)', votes: 24 },
+      { id: 113, lat: 43.2950, lng: 24.3150, type: 'section', limit: 90, desc: 'Средна скорост: Път I-3 (Долни Дъбник – Телиш)', votes: 26 },
+      { id: 114, lat: 43.0150, lng: 24.2850, type: 'section', limit: 90, desc: 'Средна скорост: Път I-4 (Български извор – Сопот – Голец)', votes: 28 },
+      { id: 115, lat: 43.5850, lng: 25.8850, type: 'section', limit: 90, desc: 'Средна скорост: Път I-5 (Тръстеник – Обретеник)', votes: 23 },
+      { id: 116, lat: 43.1450, lng: 25.6350, type: 'section', limit: 90, desc: 'Средна скорост: Път I-5 (Полски Тръмбеш – Поликраище – Самоводене)', votes: 30 },
+      { id: 117, lat: 42.5450, lng: 22.9850, type: 'section', limit: 90, desc: 'Средна скорост: Път I-6 (Беланица – Радомир)', votes: 22 }
     ];
 
-    let cameras = JSON.parse(localStorage.getItem('bg_radar_cams_v1')) || defaultCameras;
+    let cameras = JSON.parse(localStorage.getItem('bg_radar_cams_v2')) || defaultCameras;
     let map, carMarker, markersLayer;
     let currentPos = { lat: 42.5410, lng: 27.5020 };
     let currentSpeed = 0;
@@ -286,7 +362,7 @@
       document.getElementById('camCount').textContent = `(${cameras.length})`;
 
       cameras.forEach(cam => {
-        const cls = cam.type === 'tripod' ? 'cam-marker tripod' : (cam.type === 'section' ? 'cam-marker section' : 'cam-marker');
+        const cls = cam.type === 'section' ? 'cam-marker section' : 'cam-marker';
         const icon = L.divIcon({
           className: cls,
           html: cam.limit,
@@ -294,7 +370,7 @@
           iconAnchor: [17, 17]
         });
 
-        const typeLabel = cam.type === 'tripod' ? 'Тринога / Патрул' : (cam.type === 'section' ? 'Секционен контрол' : 'Стационарна камера');
+        const typeLabel = cam.type === 'section' ? 'Секционен контрол' : 'Стационарна камера';
         const popupHtml = `
           <div style="min-width:190px;">
             <strong style="font-size:14px;">${typeLabel} (${cam.limit} км/ч)</strong>
@@ -318,7 +394,7 @@
       if (cameras[idx].votes <= -3) {
         cameras.splice(idx, 1);
       }
-      localStorage.setItem('bg_radar_cams_v1', JSON.stringify(cameras));
+      localStorage.setItem('bg_radar_cams_v2', JSON.stringify(cameras));
       renderCameras();
       map.closePopup();
     }
@@ -382,8 +458,7 @@
         banner.classList.add('visible');
         document.getElementById('alertLimit').textContent = nearest.limit;
         document.getElementById('alertTitle').textContent =
-          nearest.type === 'tripod' ? 'ВНИМАНИЕ: ТРИНОГА' :
-          (nearest.type === 'section' ? 'СЕКЦИОНЕН КОНТРОЛ' : 'КАМЕРА ЗА СКОРОСТ');
+          nearest.type === 'section' ? 'СЕКЦИОНЕН КОНТРОЛ' : 'КАМЕРА ЗА СКОРОСТ';
         document.getElementById('alertDesc').textContent = nearest.desc;
         document.getElementById('alertMeters').textContent = Math.round(minDist);
 
@@ -493,7 +568,7 @@
         votes: 1
       });
 
-      localStorage.setItem('bg_radar_cams_v1', JSON.stringify(cameras));
+      localStorage.setItem('bg_radar_cams_v2', JSON.stringify(cameras));
       renderCameras();
       closeAddModal();
       document.getElementById('newDesc').value = '';
