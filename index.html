@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>BG Radar - Пътни Камери</title>
+  <title>BG Radar - Навигация и Камери</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
@@ -18,27 +18,70 @@
 
     .top-bar {
       position: absolute; top: 12px; left: 12px; right: 12px; z-index: 1000;
-      display: flex; justify-content: space-between; align-items: center; gap: 8px;
-      pointer-events: none;
+      display: flex; justify-content: space-between; align-items: center; gap: 6px;
+      pointer-events: none; flex-wrap: wrap;
     }
     .pill {
       pointer-events: auto; background: rgba(15, 23, 42, 0.92);
       border: 1px solid rgba(148, 163, 184, 0.25); backdrop-filter: blur(8px);
-      padding: 8px 14px; border-radius: 999px; display: flex; align-items: center; gap: 8px;
-      font-size: 13px; font-weight: 600; color: #f8fafc; box-shadow: 0 4px 15px rgba(0,0,0,0.45);
+      padding: 8px 12px; border-radius: 999px; display: flex; align-items: center; gap: 6px;
+      font-size: 13px; font-weight: 700; color: #f8fafc; box-shadow: 0 4px 15px rgba(0,0,0,0.45);
     }
     .btn {
-      pointer-events: auto; border: none; cursor: pointer; padding: 9px 14px; border-radius: 999px;
-      font-weight: 700; font-size: 13px; display: flex; align-items: center; gap: 6px;
+      pointer-events: auto; border: none; cursor: pointer; padding: 8px 12px; border-radius: 999px;
+      font-weight: 700; font-size: 12px; display: flex; align-items: center; gap: 5px;
       box-shadow: 0 4px 15px rgba(0,0,0,0.45);
     }
     .btn-gps { background: #1e293b; color: #38bdf8; border: 1px solid #38bdf8; }
     .btn-gps.active { background: #0284c7; color: #fff; }
+    .btn-nav { background: #1e293b; color: #34d399; border: 1px solid #34d399; }
+    .btn-nav.active { background: #059669; color: #fff; }
     .btn-sim { background: #1e293b; color: #fbbf24; border: 1px solid #fbbf24; }
     .btn-sim.active { background: #d97706; color: #fff; }
 
+    /* Панел за търсене и навигация */
+    .nav-panel {
+      position: absolute; top: 62px; left: 12px; right: 12px; z-index: 1002;
+      background: rgba(15, 23, 42, 0.96); border: 1px solid #34d399;
+      border-radius: 16px; padding: 12px; display: none; flex-direction: column; gap: 8px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.65);
+    }
+    .nav-panel.visible { display: flex; }
+    .nav-search-row { display: flex; gap: 8px; }
+    .nav-search-row input {
+      flex: 1; padding: 10px 14px; border-radius: 999px; background: #1e293b;
+      border: 1px solid #475569; color: #fff; font-size: 14px; outline: none;
+    }
+    .nav-search-row button {
+      background: #10b981; color: #fff; border: none; padding: 0 16px; border-radius: 999px;
+      font-weight: 800; font-size: 13px; cursor: pointer;
+    }
+    .nav-results {
+      max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;
+    }
+    .nav-result-item {
+      background: #1e293b; padding: 9px 12px; border-radius: 10px; font-size: 13px;
+      color: #e2e8f0; cursor: pointer; border: 1px solid #334155;
+    }
+    .nav-result-item:active { background: #065f46; }
+
+    /* Лента с активен маршрут */
+    .route-info-bar {
+      position: absolute; top: 62px; left: 12px; right: 12px; z-index: 1000;
+      background: rgba(6, 78, 59, 0.95); border: 1px solid #34d399;
+      border-radius: 14px; padding: 10px 14px; display: none; align-items: center; justify-content: space-between;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.5);
+    }
+    .route-info-bar.visible { display: flex; }
+    .route-stats { font-size: 14px; font-weight: 800; color: #ecfdf5; }
+    .route-dest { font-size: 11px; color: #a7f3d0; margin-top: 2px; max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .btn-clear-route {
+      background: #dc2626; color: #fff; border: none; padding: 6px 12px; border-radius: 999px;
+      font-size: 12px; font-weight: 800; cursor: pointer;
+    }
+
     .alert-banner {
-      position: absolute; top: 68px; left: 12px; right: 12px; z-index: 1001;
+      position: absolute; top: 124px; left: 12px; right: 12px; z-index: 1001;
       background: linear-gradient(135deg, #991b1b, #dc2626); border: 2px solid #fca5a5;
       border-radius: 18px; padding: 14px 16px; display: none; align-items: center; justify-content: space-between;
       box-shadow: 0 10px 30px rgba(220, 38, 38, 0.55);
@@ -55,7 +98,7 @@
     .alert-dist span { display: block; font-size: 11px; font-weight: 600; color: #fecaca; }
 
     .sim-controls {
-      position: absolute; top: 68px; left: 12px; right: 12px; z-index: 999;
+      position: absolute; top: 62px; left: 12px; right: 12px; z-index: 999;
       background: rgba(15, 23, 42, 0.94); border: 1px solid #fbbf24;
       border-radius: 14px; padding: 10px 12px; display: none; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;
     }
@@ -81,6 +124,10 @@
     .speed-unit { font-size: 11px; color: #94a3b8; margin-top: 3px; font-weight: 700; }
 
     .right-actions { pointer-events: auto; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
+    .btn-recenter {
+      background: rgba(15, 23, 42, 0.92); color: #38bdf8; border: 1px solid #38bdf8;
+      padding: 8px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
     .btn-add {
       background: #ef4444; color: #fff; border: none; padding: 13px 18px; border-radius: 999px;
       font-size: 14px; font-weight: 800; box-shadow: 0 6px 20px rgba(239, 68, 68, 0.5); cursor: pointer;
@@ -113,10 +160,20 @@
       font-weight: 900; font-size: 12px; box-shadow: 0 3px 10px rgba(0,0,0,0.6);
     }
     .cam-marker.section { background: #7c3aed; }
-    .car-marker {
-      width: 24px; height: 24px; background: #38bdf8; border: 3px solid #fff;
-      border-radius: 50%; box-shadow: 0 0 16px #38bdf8;
+
+    /* Навигационна стрелка като в Waze */
+    .car-arrow-wrap {
+      width: 54px; height: 54px; border-radius: 50%;
+      background: rgba(56, 189, 248, 0.22);
+      display: flex; align-items: center; justify-content: center;
     }
+    .car-arrow-inner {
+      width: 40px; height: 40px;
+      display: flex; align-items: center; justify-content: center;
+      transition: transform 0.35s linear;
+      filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.65));
+    }
+
     .leaflet-popup-content-wrapper { background: #1e293b; color: #f8fafc; border-radius: 12px; }
     .leaflet-popup-tip { background: #1e293b; }
     .vote-row { display: flex; gap: 6px; margin-top: 8px; }
@@ -129,10 +186,29 @@
 
   <div class="top-bar">
     <div class="pill">📡 BG Radar <span id="camCount" style="color:#38bdf8;"></span></div>
-    <div style="display:flex; gap:6px;">
+    <div style="display:flex; gap:5px;">
+      <button id="btnNav" class="btn btn-nav" onclick="toggleNavPanel()">🧭 Накъде?</button>
       <button id="btnGps" class="btn btn-gps" onclick="toggleGps()">📍 GPS</button>
       <button id="btnSim" class="btn btn-sim" onclick="toggleSim()">🚗 Тест</button>
     </div>
+  </div>
+
+  <!-- Панел за търсене на дестинация -->
+  <div id="navPanel" class="nav-panel">
+    <div class="nav-search-row">
+      <input id="navInput" type="text" placeholder="Накъде? (напр. Бургас, Варна, София...)" onkeydown="if(event.key==='Enter') searchDestination()" />
+      <button onclick="searchDestination()">Търси</button>
+    </div>
+    <div id="navResults" class="nav-results"></div>
+  </div>
+
+  <!-- Активен маршрут -->
+  <div id="routeInfoBar" class="route-info-bar">
+    <div>
+      <div id="routeStats" class="route-stats">0 км • 0 мин</div>
+      <div id="routeDest" class="route-dest">Избран маршрут</div>
+    </div>
+    <button class="btn-clear-route" onclick="clearRoute()">✕ Спри</button>
   </div>
 
   <div id="alertBanner" class="alert-banner">
@@ -162,6 +238,7 @@
       <div class="speed-unit">КМ/Ч</div>
     </div>
     <div class="right-actions">
+      <button class="btn-recenter" onclick="recenterMap()">🎯 Център</button>
       <button id="btnSound" class="btn-sound" onclick="toggleSound()">🔊 Звук: ВКЛ</button>
       <button class="btn-add" onclick="openAddModal()">+ Добави камера</button>
     </div>
@@ -217,7 +294,6 @@
       });
     }
 
-    // Стационарни камери за скорост и отсечки за средна скорост (без мобилни триноги)
     const defaultCameras = [
       { id: 1, lat: 42.5485, lng: 27.5190, type: 'fixed', limit: 90, desc: 'Поморие – път I-9 (E87) при Поморие', votes: 24 },
       { id: 2, lat: 42.6520, lng: 27.6980, type: 'fixed', limit: 60, desc: 'Несебър – път I-9 (E87), Слънчев бряг, кв. Камелия', votes: 31 },
@@ -285,8 +361,6 @@
       { id: 64, lat: 42.6620, lng: 23.3780, type: 'fixed', limit: 80, desc: 'София – бул. „Цариградско шосе“, мост „Тех Парк“', votes: 51 },
       { id: 65, lat: 42.6950, lng: 23.3280, type: 'fixed', limit: 50, desc: 'София – бул. „Цариградско шосе“, район Средец', votes: 37 },
       { id: 66, lat: 42.6760, lng: 23.3180, type: 'fixed', limit: 50, desc: 'София – бул. „Черни връх“, Лозенец', votes: 42 },
-
-      // Секционен контрол (средна скорост – ТОЛ рамки по магистрали и главни пътища)
       { id: 101, lat: 42.4410, lng: 24.3120, type: 'section', limit: 140, desc: 'Средна скорост: АМ Тракия (Щърково – Цалапица)', votes: 39 },
       { id: 102, lat: 42.2550, lng: 24.6850, type: 'section', limit: 140, desc: 'Средна скорост: АМ Тракия (Радиново – Царацово – Трилистник)', votes: 44 },
       { id: 103, lat: 42.2650, lng: 24.9850, type: 'section', limit: 140, desc: 'Средна скорост: АМ Тракия (Трилистник – Опълченец)', votes: 36 },
@@ -307,8 +381,10 @@
     ];
 
     let cameras = JSON.parse(localStorage.getItem('bg_radar_cams_v2')) || defaultCameras;
-    let map, carMarker, markersLayer;
-    let currentPos = { lat: 42.5410, lng: 27.5020 };
+    let map, carMarker, markersLayer, routeLine, destMarker;
+    let currentPos = { lat: 42.5585, lng: 27.6415 }; // Поморие
+    let prevPos = null;
+    let currentHeading = 0;
     let currentSpeed = 0;
     let gpsWatchId = null;
     let simInterval = null;
@@ -317,6 +393,7 @@
     let soundEnabled = true;
     let lastBeepTime = 0;
     let audioCtx = null;
+    let activeDest = null;
 
     const routes = {
       pomorie: [
@@ -334,19 +411,51 @@
       ]
     };
 
+    function createArrowHtml(angle) {
+      return `
+        <div class="car-arrow-wrap">
+          <div id="carArrowInner" class="car-arrow-inner" style="transform: rotate(${angle}deg);">
+            <svg width="36" height="36" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M32 6L54 54L32 43L10 54L32 6Z" fill="#06b6d4" stroke="#ffffff" stroke-width="5" stroke-linejoin="round"/>
+            </svg>
+          </div>
+        </div>
+      `;
+    }
+
     function initMap() {
-      map = L.map('map', { zoomControl: false }).setView([currentPos.lat, currentPos.lng], 13);
+      // По-близък план (zoom 17) като в Waze
+      map = L.map('map', { zoomControl: false }).setView([currentPos.lat, currentPos.lng], 17);
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
         attribution: '&copy; OpenStreetMap'
       }).addTo(map);
 
       markersLayer = L.layerGroup().addTo(map);
-      const carIcon = L.divIcon({ className: 'car-marker', iconSize: [24, 24], iconAnchor: [12, 12] });
+      const carIcon = L.divIcon({
+        className: '',
+        html: createArrowHtml(0),
+        iconSize: [54, 54],
+        iconAnchor: [27, 27]
+      });
       carMarker = L.marker([currentPos.lat, currentPos.lng], { icon: carIcon, zIndexOffset: 1000 }).addTo(map);
 
       renderCameras();
       requestWakeLock();
+    }
+
+    function recenterMap() {
+      map.setView([currentPos.lat, currentPos.lng], 17, { animate: true });
+    }
+
+    function calculateBearing(lat1, lon1, lat2, lon2) {
+      const p1 = lat1 * Math.PI / 180;
+      const p2 = lat2 * Math.PI / 180;
+      const dl = (lon2 - lon1) * Math.PI / 180;
+      const y = Math.sin(dl) * Math.cos(p2);
+      const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl);
+      const brng = Math.atan2(y, x) * 180 / Math.PI;
+      return (brng + 360) % 360;
     }
 
     async function requestWakeLock() {
@@ -431,15 +540,40 @@
       } catch (e) {}
     }
 
-    function updatePosition(lat, lng, speedKmh) {
+    function updatePosition(lat, lng, speedKmh, gpsHeading = null) {
+      if (gpsHeading !== null && !isNaN(gpsHeading)) {
+        currentHeading = gpsHeading;
+      } else if (prevPos) {
+        const moved = getDistanceMeters(prevPos.lat, prevPos.lng, lat, lng);
+        if (moved > 2) {
+          currentHeading = calculateBearing(prevPos.lat, prevPos.lng, lat, lng);
+        }
+      }
+      prevPos = { lat, lng };
       currentPos = { lat, lng };
       currentSpeed = Math.round(speedKmh || 0);
+
       carMarker.setLatLng([lat, lng]);
-      map.panTo([lat, lng], { animate: true, duration: 0.5 });
+      const arrowEl = document.getElementById('carArrowInner');
+      if (arrowEl) {
+        arrowEl.style.transform = `rotate(${currentHeading}deg)`;
+      }
+
+      map.panTo([lat, lng], { animate: true, duration: 0.45 });
 
       const speedEl = document.getElementById('speedVal');
       const speedBox = document.getElementById('speedometer');
       speedEl.textContent = currentSpeed;
+
+      // Обновяване на разстоянието до целта при активна навигация
+      if (activeDest) {
+        const remMeters = getDistanceMeters(lat, lng, activeDest.lat, activeDest.lng);
+        const remKm = (remMeters / 1000).toFixed(1);
+        document.getElementById('routeStats').textContent = `Остават ~${remKm} км`;
+        if (remMeters < 40) {
+          clearRoute();
+        }
+      }
 
       let nearest = null;
       let minDist = Infinity;
@@ -472,6 +606,98 @@
       }
     }
 
+    // Функции за навигация
+    function toggleNavPanel() {
+      const panel = document.getElementById('navPanel');
+      const btn = document.getElementById('btnNav');
+      const isOpen = panel.classList.toggle('visible');
+      btn.classList.toggle('active', isOpen);
+      if (isOpen) {
+        document.getElementById('navInput').focus();
+      }
+    }
+
+    async function searchDestination() {
+      const query = document.getElementById('navInput').value.trim();
+      if (!query) return;
+      const resultsBox = document.getElementById('navResults');
+      resultsBox.innerHTML = '<div class="nav-result-item">Търсене на адрес...</div>';
+
+      try {
+        const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=bg&limit=5&q=${encodeURIComponent(query)}`;
+        const res = await fetch(url);
+        const data = await res.json();
+
+        if (!data || data.length === 0) {
+          resultsBox.innerHTML = '<div class="nav-result-item">Няма намерени резултати в България.</div>';
+          return;
+        }
+
+        resultsBox.innerHTML = '';
+        data.forEach(place => {
+          const item = document.createElement('div');
+          item.className = 'nav-result-item';
+          item.textContent = place.display_name;
+          item.onclick = () => startNavigation(parseFloat(place.lat), parseFloat(place.lon), place.display_name);
+          resultsBox.appendChild(item);
+        });
+      } catch (e) {
+        resultsBox.innerHTML = '<div class="nav-result-item">Грешка при търсене. Проверете интернета.</div>';
+      }
+    }
+
+    async function startNavigation(destLat, destLng, destName) {
+      document.getElementById('navPanel').classList.remove('visible');
+      document.getElementById('btnNav').classList.remove('active');
+
+      try {
+        const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${currentPos.lng},${currentPos.lat};${destLng},${destLat}?overview=full&geometries=geojson`;
+        const res = await fetch(osrmUrl);
+        const data = await res.json();
+
+        if (!data.routes || data.routes.length === 0) {
+          alert('Не можа да се изчисли маршрут до тази точка.');
+          return;
+        }
+
+        const route = data.routes[0];
+        const coords = route.geometry.coordinates.map(c => [c[1], c[0]]);
+
+        if (routeLine) map.removeLayer(routeLine);
+        if (destMarker) map.removeLayer(destMarker);
+
+        routeLine = L.polyline(coords, {
+          color: '#38bdf8',
+          weight: 7,
+          opacity: 0.9
+        }).addTo(map);
+
+        destMarker = L.marker([destLat, destLng]).addTo(map).bindPopup(`🏁 ${destName}`).openPopup();
+
+        activeDest = { lat: destLat, lng: destLng, name: destName };
+        const km = (route.distance / 1000).toFixed(1);
+        const mins = Math.round(route.duration / 60);
+
+        document.getElementById('routeStats').textContent = `${km} км • ${mins} мин`;
+        document.getElementById('routeDest').textContent = destName;
+        document.getElementById('routeInfoBar').classList.add('visible');
+
+        map.fitBounds(routeLine.getBounds(), { padding: [60, 60] });
+        setTimeout(() => {
+          map.setView([currentPos.lat, currentPos.lng], 17, { animate: true });
+        }, 2200);
+      } catch (e) {
+        alert('Грешка при зареждане на маршрута.');
+      }
+    }
+
+    function clearRoute() {
+      if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
+      if (destMarker) { map.removeLayer(destMarker); destMarker = null; }
+      activeDest = null;
+      document.getElementById('routeInfoBar').classList.remove('visible');
+    }
+
     function toggleGps() {
       const btn = document.getElementById('btnGps');
       if (gpsWatchId !== null) {
@@ -491,11 +717,12 @@
 
       btn.classList.add('active');
       btn.textContent = '📍 GPS ВКЛ';
+      map.setZoom(17);
 
       gpsWatchId = navigator.geolocation.watchPosition(
         (pos) => {
           const kmh = pos.coords.speed ? pos.coords.speed * 3.6 : 0;
-          updatePosition(pos.coords.latitude, pos.coords.longitude, kmh);
+          updatePosition(pos.coords.latitude, pos.coords.longitude, kmh, pos.coords.heading);
         },
         (err) => {
           alert('Моля, разрешете достъп до местоположението (GPS) в настройките на телефона.');
@@ -523,6 +750,7 @@
       btn.classList.add('active');
       panel.classList.add('visible');
       simIndex = 0;
+      map.setZoom(16);
 
       simInterval = setInterval(() => {
         const routeKey = document.getElementById('routeSelect').value;
