@@ -360,10 +360,8 @@
       });
     }
 
-    // Постави тук URL адреса на твоя Firebase Realtime Database (без наклонена черта накрая)
-    // Пример: 'https://bg-radar-live-default-rtdb.europe-west1.firebasedatabase.app'
-    const FIREBASE_DB_URL = '';
-    const POLICE_TTL_MS = 2 * 60 * 60 * 1000; // Патрулите изтичат автоматично след 2 часа
+    const FIREBASE_DB_URL = 'https://bg-radar-default-rtdb.europe-west1.firebasedatabase.app';
+    const POLICE_TTL_MS = 2 * 60 * 60 * 1000;
 
     const defaultCameras = [
       { id: 1, lat: 42.5485, lng: 27.5190, type: 'fixed', limit: 90, desc: 'Поморие – път I-9 (E87) при Поморие', votes: 24 },
@@ -548,13 +546,11 @@
         const validCloudPolice = pruneExpiredPolice(cloudItems).filter(c => c.type === 'police');
         const cloudPoliceIds = new Set(validCloudPolice.map(c => c.id));
 
-        // Махаме изтекли или ръчно изтрити от общата база патрули
         cameras = cameras.filter(c => {
           if (c.type !== 'police') return true;
           return cloudPoliceIds.has(c.id);
         });
 
-        // Добавяме или обновяваме патрулите от други потребители
         for (const cp of validCloudPolice) {
           const existingIdx = cameras.findIndex(c => c.id === cp.id);
           if (existingIdx === -1) {
