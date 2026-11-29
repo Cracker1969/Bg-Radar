@@ -681,6 +681,7 @@
       renderCameras();
       requestWakeLock();
       loadBulgariaOsmCameras();
+      toggleGps(true);
     }
 
     function toggleNightMode() {
@@ -1146,7 +1147,7 @@
       document.getElementById('routeInfoBar').classList.remove('visible');
     }
 
-    function toggleGps() {
+    function toggleGps(silentAutoStart = false) {
       const btn = document.getElementById('btnGps');
       if (gpsWatchId !== null) {
         navigator.geolocation.clearWatch(gpsWatchId);
@@ -1159,7 +1160,7 @@
       if (simInterval) toggleSim();
 
       if (!navigator.geolocation) {
-        alert('Устройството не поддържа GPS.');
+        if (!silentAutoStart) alert('Устройството не поддържа GPS.');
         return;
       }
 
@@ -1173,8 +1174,13 @@
           updatePosition(pos.coords.latitude, pos.coords.longitude, kmh, pos.coords.heading);
         },
         (err) => {
-          alert('Моля, разрешете достъп до местоположението (GPS) в настройките на телефона.');
-          toggleGps();
+          navigator.geolocation.clearWatch(gpsWatchId);
+          gpsWatchId = null;
+          btn.classList.remove('active');
+          btn.textContent = '📍 GPS';
+          if (!silentAutoStart) {
+            alert('Моля, разрешете достъп до местоположението (GPS) в настройките на телефона.');
+          }
         },
         { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
       );
