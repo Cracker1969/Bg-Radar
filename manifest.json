@@ -1,1 +1,21 @@
+{
+  "name": "BG Radar - Пътни Камери",
+  "short_name": "BG Radar",
+  "description": "Радар детектор за стационарни камери, триноги и секционен контрол в България с GPS в реално време.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "lang": "bg",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
 
