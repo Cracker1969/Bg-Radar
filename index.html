@@ -1,1 +1,553 @@
 
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>BG Radar - Пътни Камери</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body, html { height: 100%; width: 100%; background: #0f172a; color: #f8fafc; overflow: hidden; }
+    #map { height: 100%; width: 100%; z-index: 1; }
+
+    /* Горен панел */
+    .top-bar {
+      position: absolute; top: 12px; left: 12px; right: 12px; z-index: 1000;
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      pointer-events: none;
+    }
+    .pill {
+      pointer-events: auto;
+      background: rgba(15, 23, 42, 0.92);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      backdrop-filter: blur(8px);
+      padding: 8px 14px; border-radius: 999px;
+      display: flex; align-items: center; gap: 8px;
+      font-size: 13px; font-weight: 600; color: #f8fafc;
+      box-shadow: 0 4px 15px rgba(0,0,0,0.45);
+    }
+    .btn {
+      pointer-events: auto; border: none; cursor: pointer;
+      padding: 9px 14px; border-radius: 999px; font-weight: 700; font-size: 13px;
+      display: flex; align-items: center; gap: 6px; transition: 0.15s;
+      box-shadow: 0 4px 15px rgba(0,0,0,0.45);
+    }
+    .btn:active { transform: scale(0.96); }
+    .btn-gps { background: #1e293b; color: #38bdf8; border: 1px solid #38bdf8; }
+    .btn-gps.active { background: #0284c7; color: #fff; }
+    .btn-sim { background: #1e293b; color: #fbbf24; border: 1px solid #fbbf24; }
+    .btn-sim.active { background: #d97706; color: #fff; }
+
+    /* Банер при наближаване на камера */
+    .alert-banner {
+      position: absolute; top: 68px; left: 12px; right: 12px; z-index: 1001;
+      background: linear-gradient(135deg, #991b1b, #dc2626);
+      border: 2px solid #fca5a5;
+      border-radius: 18px; padding: 14px 16px;
+      display: none; align-items: center; justify-content: space-between;
+      box-shadow: 0 10px 30px rgba(220, 38, 38, 0.55);
+      animation: pulseAlert 1s infinite alternate;
+    }
+    .alert-banner.visible { display: flex; }
+    @keyframes pulseAlert { from { transform: scale(1); } to { transform: scale(1.015); } }
+
+    .speed-sign {
+      width: 58px; height: 58px; border-radius: 50%;
+      background: #fff; border: 6px solid #dc2626;
+      color: #0f172a; font-weight: 900; font-size: 21px;
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+    }
+    .alert-info { flex: 1; padding: 0 12px; }
+    .alert-title { font-size: 16px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; }
+    .alert-desc { font-size: 13px; color: #fee2e2; margin-top: 2px; }
+    .alert-dist { font-size: 24px; font-weight: 900; text-align: right; white-space: nowrap; }
+    .alert-dist span { display: block; font-size: 11px; font-weight: 600; color: #fecaca; }
+
+    /* Панел за симулация */
+    .sim-controls {
+      position: absolute; top: 68px; left: 12px; right: 12px; z-index: 999;
+      background: rgba(15, 23, 42, 0.94); border: 1px solid #fbbf24;
+      border-radius: 14px; padding: 10px 12px;
+      display: none; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;
+    }
+    .sim-controls.visible { display: flex; }
+    .sim-controls select {
+      background: #1e293b; color: #fff; border: 1px solid #475569;
+      padding: 6px 10px; border-radius: 8px; font-size: 13px; flex: 1;
+    }
+    .sim-btn-small {
+      background: #334155; color: #fff; border: none; padding: 6px 12px;
+      border-radius: 8px; font-weight: 700; cursor: pointer;
+    }
+
+    /* Долен панел: скоростомер + добавяне */
+    .bottom-bar {
+      position: absolute; bottom: 16px; left: 12px; right: 12px; z-index: 1000;
+      display: flex; align-items: flex-end; justify-content: space-between; gap: 12px;
+      pointer-events: none;
+    }
+    .speedometer {
+      pointer-events: auto;
+      width: 92px; height: 92px; border-radius: 50%;
+      background: rgba(15, 23, 42, 0.95);
+      border: 3px solid #38bdf8;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      box-shadow: 0 6px 24px rgba(0,0,0,0.6);
+    }
+    .speedometer.overspeed { border-color: #ef4444; background: rgba(127, 29, 29, 0.95); }
+    .speed-val { font-size: 30px; font-weight: 900; line-height: 1; }
+    .speed-unit { font-size: 11px; color: #94a3b8; margin-top: 3px; font-weight: 700; }
+
+    .right-actions {
+      pointer-events: auto; display: flex; flex-direction: column; gap: 8px; align-items: flex-end;
+    }
+    .btn-add {
+      background: #ef4444; color: #fff; border: none;
+      padding: 13px 18px; border-radius: 999px; font-size: 14px; font-weight: 800;
+      box-shadow: 0 6px 20px rgba(239, 68, 68, 0.5); cursor: pointer;
+    }
+    .btn-sound {
+      background: rgba(15, 23, 42, 0.92); color: #f8fafc;
+      border: 1px solid #475569; padding: 8px 12px; border-radius: 999px;
+      font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+
+    /* Модал за добавяне на камера */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.75); z-index: 2000;
+      display: none; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal-backdrop.visible { display: flex; }
+    .modal {
+      background: #1e293b; border: 1px solid #475569; border-radius: 18px;
+      padding: 20px; width: 100%; max-width: 380px;
+    }
+    .modal h3 { font-size: 18px; margin-bottom: 14px; }
+    .form-group { margin-bottom: 12px; }
+    .form-group label { display: block; font-size: 12px; color: #94a3b8; margin-bottom: 5px; }
+    .form-group select, .form-group input {
+      width: 100%; padding: 10px; border-radius: 10px;
+      background: #0f172a; border: 1px solid #334155; color: #fff; font-size: 14px;
+    }
+    .modal-actions { display: flex; gap: 10px; margin-top: 16px; }
+    .modal-actions button { flex: 1; padding: 11px; border-radius: 10px; border: none; font-weight: 700; cursor: pointer; }
+    .btn-cancel { background: #334155; color: #e2e8f0; }
+    .btn-save { background: #ef4444; color: #fff; }
+
+    /* Маркери на картата */
+    .cam-marker {
+      background: #dc2626; color: #fff; border: 2px solid #fff;
+      border-radius: 50%; width: 34px; height: 34px;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 900; font-size: 12px; box-shadow: 0 3px 10px rgba(0,0,0,0.6);
+    }
+    .cam-marker.tripod { background: #ea580c; }
+    .cam-marker.section { background: #7c3aed; }
+    .car-marker {
+      width: 24px; height: 24px; background: #38bdf8;
+      border: 3px solid #fff; border-radius: 50%;
+      box-shadow: 0 0 16px #38bdf8;
+    }
+
+    /* Popup бутони */
+    .leaflet-popup-content-wrapper { background: #1e293b; color: #f8fafc; border-radius: 12px; }
+    .leaflet-popup-tip { background: #1e293b; }
+    .vote-row { display: flex; gap: 6px; margin-top: 8px; }
+    .vote-btn {
+      flex: 1; padding: 5px 8px; border: none; border-radius: 6px;
+      font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .vote-yes { background: #16a34a; color: #fff; }
+    .vote-no { background: #dc2626; color: #fff; }
+  </style>
+</head>
+<body>
+
+  <div class="top-bar">
+    <div class="pill">📡 BG Radar <span id="camCount" style="color:#38bdf8;"></span></div>
+    <div style="display:flex; gap:6px;">
+      <button id="btnGps" class="btn btn-gps" onclick="toggleGps()">📍 GPS</button>
+      <button id="btnSim" class="btn btn-sim" onclick="toggleSim()">🚗 Тест</button>
+    </div>
+  </div>
+
+  <!-- Предупредителен банер -->
+  <div id="alertBanner" class="alert-banner">
+    <div id="alertLimit" class="speed-sign">90</div>
+    <div class="alert-info">
+      <div id="alertTitle" class="alert-title">КАМЕРА ЗА СКОРОСТ</div>
+      <div id="alertDesc" class="alert-desc">Стационарна камера напред</div>
+    </div>
+    <div class="alert-dist"><span id="alertMeters">450</span><span>метра</span></div>
+  </div>
+
+  <!-- Симулатор -->
+  <div id="simControls" class="sim-controls">
+    <select id="routeSelect" onchange="changeRoute()">
+      <option value="pomorie">Път I-9: Бургас – Поморие – Сл. бряг</option>
+      <option value="trakia">АМ Тракия: София – Пловдив</option>
+      <option value="sofia">София: Околовръстен път</option>
+    </select>
+    <button class="sim-btn-small" onclick="adjustSimSpeed(-15)">-15</button>
+    <button class="sim-btn-small" onclick="adjustSimSpeed(15)">+15</button>
+  </div>
+
+  <div id="map"></div>
+
+  <div class="bottom-bar">
+    <div id="speedometer" class="speedometer">
+      <div id="speedVal" class="speed-val">0</div>
+      <div class="speed-unit">КМ/Ч</div>
+    </div>
+    <div class="right-actions">
+      <button id="btnSound" class="btn-sound" onclick="toggleSound()">🔊 Звук: ВКЛ</button>
+      <button class="btn-add" onclick="openAddModal()">+ Добави камера</button>
+    </div>
+  </div>
+
+  <!-- Модал за нов сигнал -->
+  <div id="addModal" class="modal-backdrop">
+    <div class="modal">
+      <h3>Нов сигнал на пътя</h3>
+      <div class="form-group">
+        <label>Тип контрол</label>
+        <select id="newType">
+          <option value="tripod">Тринога / Мобилен патрул</option>
+          <option value="fixed">Стационарна камера</option>
+          <option value="section">Секционен контрол (Средна скорост)</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Ограничение на скоростта (км/ч)</label>
+        <select id="newLimit">
+          <option value="50">50 км/ч (Населено място)</option>
+          <option value="60">60 км/ч</option>
+          <option value="70">70 км/ч</option>
+          <option value="80">80 км/ч</option>
+          <option value="90" selected>90 км/ч (Извънградско)</option>
+          <option value="110">110 км/ч (Скоростен път)</option>
+          <option value="140">140 км/ч (Автомагистрала)</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Описание / Посока</label>
+        <input id="newDesc" type="text" placeholder="Напр. Посока Бургас, до бензиностанцията" />
+      </div>
+      <div class="form-group">
+        <label>Позиция</label>
+        <select id="newPosMode">
+          <option value="current">Текуща GPS / Симулирана позиция</option>
+          <option value="center">Центъра на картата (мерника)</option>
+        </select>
+      </div>
+      <div class="modal-actions">
+        <button class="btn-cancel" onclick="closeAddModal()">Отказ</button>
+        <button class="btn-save" onclick="saveNewCamera()">Запази</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    // Регистрация на Service Worker за PWA / APK
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+
+    // База с реалистични локации на камери в България
+    const defaultCameras = [
+      { id: 1, lat: 42.5485, lng: 27.5190, type: 'fixed', limit: 90, desc: 'Път I-9 Бургас – Поморие (след Сарафово)', votes: 24 },
+      { id: 2, lat: 42.5762, lng: 27.6145, type: 'tripod', limit: 60, desc: 'Път I-9 разклон Поморие / Ахелой', votes: 15 },
+      { id: 3, lat: 42.6520, lng: 27.6980, type: 'fixed', limit: 60, desc: 'Слънчев бряг – Ахелой (стационарна)', votes: 31 },
+      { id: 4, lat: 42.5122, lng: 27.4320, type: 'fixed', limit: 50, desc: 'Бургас – бул. Стефан Стамболов', votes: 42 },
+      { id: 5, lat: 42.6480, lng: 23.4350, type: 'fixed', limit: 140, desc: 'АМ Тракия км 5 (изход София)', votes: 58 },
+      { id: 6, lat: 42.4410, lng: 24.3120, type: 'section', limit: 140, desc: 'АМ Тракия – Пазарджик (Секционен контрол)', votes: 39 },
+      { id: 7, lat: 42.2480, lng: 24.7560, type: 'fixed', limit: 140, desc: 'АМ Тракия – Пловдив Север', votes: 47 },
+      { id: 8, lat: 42.6285, lng: 23.3610, type: 'fixed', limit: 80, desc: 'София – Околовръстен път (Младост)', votes: 63 },
+      { id: 9, lat: 43.2046, lng: 27.8920, type: 'fixed', limit: 50, desc: 'Варна – бул. Владислав Варненчик', votes: 34 },
+      { id: 10, lat: 42.7350, lng: 23.6890, type: 'tripod', limit: 140, desc: 'АМ Хемус – Витиня (тринога)', votes: 19 }
+    ];
+
+    let cameras = JSON.parse(localStorage.getItem('bg_radar_cams_v1')) || defaultCameras;
+    let map, carMarker, markersLayer;
+    let currentPos = { lat: 42.5410, lng: 27.5020 };
+    let currentSpeed = 0;
+    let gpsWatchId = null;
+    let simInterval = null;
+    let simSpeed = 95;
+    let simIndex = 0;
+    let soundEnabled = true;
+    let lastBeepTime = 0;
+    let audioCtx = null;
+
+    const routes = {
+      pomorie: [
+        [42.5380, 27.4950], [42.5430, 27.5070], [42.5485, 27.5190],
+        [42.5560, 27.5420], [42.5650, 27.5780], [42.5762, 27.6145],
+        [42.6050, 27.6480], [42.6350, 27.6790], [42.6520, 27.6980]
+      ],
+      trakia: [
+        [42.6550, 23.4100], [42.6480, 23.4350], [42.6200, 23.5100],
+        [42.5500, 23.8500], [42.4410, 24.3120], [42.2480, 24.7560]
+      ],
+      sofia: [
+        [42.6210, 23.3300], [42.6250, 23.3480], [42.6285, 23.3610],
+        [42.6350, 23.3850], [42.6450, 23.4050]
+      ]
+    };
+
+    function initMap() {
+      map = L.map('map', { zoomControl: false }).setView([currentPos.lat, currentPos.lng], 13);
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap'
+      }).addTo(map);
+
+      markersLayer = L.layerGroup().addTo(map);
+      const carIcon = L.divIcon({ className: 'car-marker', iconSize: [24, 24], iconAnchor: [12, 12] });
+      carMarker = L.marker([currentPos.lat, currentPos.lng], { icon: carIcon, zIndexOffset: 1000 }).addTo(map);
+
+      renderCameras();
+      requestWakeLock();
+    }
+
+    async function requestWakeLock() {
+      try {
+        if ('wakeLock' in navigator) {
+          await navigator.wakeLock.request('screen');
+        }
+      } catch (e) {}
+    }
+
+    function renderCameras() {
+      markersLayer.clearLayers();
+      document.getElementById('camCount').textContent = `(${cameras.length})`;
+
+      cameras.forEach(cam => {
+        const cls = cam.type === 'tripod' ? 'cam-marker tripod' : (cam.type === 'section' ? 'cam-marker section' : 'cam-marker');
+        const icon = L.divIcon({
+          className: cls,
+          html: cam.limit,
+          iconSize: [34, 34],
+          iconAnchor: [17, 17]
+        });
+
+        const typeLabel = cam.type === 'tripod' ? 'Тринога / Патрул' : (cam.type === 'section' ? 'Секционен контрол' : 'Стационарна камера');
+        const popupHtml = `
+          <div style="min-width:190px;">
+            <strong style="font-size:14px;">${typeLabel} (${cam.limit} км/ч)</strong>
+            <div style="font-size:12px; color:#cbd5e1; margin-top:4px;">${cam.desc}</div>
+            <div style="font-size:11px; color:#94a3b8; margin-top:4px;">Потвърждения: <b>${cam.votes}</b></div>
+            <div class="vote-row">
+              <button class="vote-btn vote-yes" onclick="voteCam(${cam.id}, 1)">👍 Има я</button>
+              <button class="vote-btn vote-no" onclick="voteCam(${cam.id}, -1)">👎 Няма я</button>
+            </div>
+          </div>
+        `;
+
+        L.marker([cam.lat, cam.lng], { icon }).bindPopup(popupHtml).addTo(markersLayer);
+      });
+    }
+
+    function voteCam(id, delta) {
+      const idx = cameras.findIndex(c => c.id === id);
+      if (idx === -1) return;
+      cameras[idx].votes += delta;
+      if (cameras[idx].votes <= -3) {
+        cameras.splice(idx, 1);
+      }
+      localStorage.setItem('bg_radar_cams_v1', JSON.stringify(cameras));
+      renderCameras();
+      map.closePopup();
+    }
+
+    function getDistanceMeters(lat1, lon1, lat2, lon2) {
+      const R = 6371e3;
+      const p1 = lat1 * Math.PI / 180;
+      const p2 = lat2 * Math.PI / 180;
+      const dp = (lat2 - lat1) * Math.PI / 180;
+      const dl = (lon2 - lon1) * Math.PI / 180;
+      const a = Math.sin(dp/2) * Math.sin(dp/2) + Math.cos(p1) * Math.cos(p2) * Math.sin(dl/2) * Math.sin(dl/2);
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function playBeep(isOverSpeed) {
+      if (!soundEnabled) return;
+      const now = Date.now();
+      const cooldown = isOverSpeed ? 1100 : 2800;
+      if (now - lastBeepTime < cooldown) return;
+      lastBeepTime = now;
+
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = isOverSpeed ? 'sawtooth' : 'sine';
+        osc.frequency.setValueAtTime(isOverSpeed ? 980 : 660, audioCtx.currentTime);
+        gain.gain.setValueAtTime(0.18, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.22);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.22);
+      } catch (e) {}
+    }
+
+    function updatePosition(lat, lng, speedKmh) {
+      currentPos = { lat, lng };
+      currentSpeed = Math.round(speedKmh || 0);
+      carMarker.setLatLng([lat, lng]);
+      map.panTo([lat, lng], { animate: true, duration: 0.5 });
+
+      const speedEl = document.getElementById('speedVal');
+      const speedBox = document.getElementById('speedometer');
+      speedEl.textContent = currentSpeed;
+
+      let nearest = null;
+      let minDist = Infinity;
+
+      cameras.forEach(cam => {
+        const d = getDistanceMeters(lat, lng, cam.lat, cam.lng);
+        if (d < minDist) {
+          minDist = d;
+          nearest = cam;
+        }
+      });
+
+      const banner = document.getElementById('alertBanner');
+      if (nearest && minDist <= 700) {
+        const isOver = currentSpeed > nearest.limit;
+        banner.classList.add('visible');
+        document.getElementById('alertLimit').textContent = nearest.limit;
+        document.getElementById('alertTitle').textContent =
+          nearest.type === 'tripod' ? 'ВНИМАНИЕ: ТРИНОГА' :
+          (nearest.type === 'section' ? 'СЕКЦИОНЕН КОНТРОЛ' : 'КАМЕРА ЗА СКОРОСТ');
+        document.getElementById('alertDesc').textContent = nearest.desc;
+        document.getElementById('alertMeters').textContent = Math.round(minDist);
+
+        if (isOver) speedBox.classList.add('overspeed');
+        else speedBox.classList.remove('overspeed');
+
+        playBeep(isOver);
+      } else {
+        banner.classList.remove('visible');
+        speedBox.classList.remove('overspeed');
+      }
+    }
+
+    function toggleGps() {
+      const btn = document.getElementById('btnGps');
+      if (gpsWatchId !== null) {
+        navigator.geolocation.clearWatch(gpsWatchId);
+        gpsWatchId = null;
+        btn.classList.remove('active');
+        btn.textContent = '📍 GPS';
+        return;
+      }
+
+      if (simInterval) toggleSim();
+
+      if (!navigator.geolocation) {
+        alert('Устройството не поддържа GPS.');
+        return;
+      }
+
+      btn.classList.add('active');
+      btn.textContent = '📍 GPS ВКЛ';
+
+      gpsWatchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          const kmh = pos.coords.speed ? pos.coords.speed * 3.6 : 0;
+          updatePosition(pos.coords.latitude, pos.coords.longitude, kmh);
+        },
+        (err) => {
+          alert('Моля, разрешете достъп до местоположението (GPS) в настройките на телефона.');
+          toggleGps();
+        },
+        { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
+      );
+    }
+
+    function toggleSim() {
+      const btn = document.getElementById('btnSim');
+      const panel = document.getElementById('simControls');
+
+      if (simInterval) {
+        clearInterval(simInterval);
+        simInterval = null;
+        btn.classList.remove('active');
+        panel.classList.remove('visible');
+        updatePosition(currentPos.lat, currentPos.lng, 0);
+        return;
+      }
+
+      if (gpsWatchId !== null) toggleGps();
+
+      btn.classList.add('active');
+      panel.classList.add('visible');
+      simIndex = 0;
+
+      simInterval = setInterval(() => {
+        const routeKey = document.getElementById('routeSelect').value;
+        const pts = routes[routeKey];
+        const p1 = pts[simIndex % pts.length];
+        const p2 = pts[(simIndex + 1) % pts.length];
+
+        const step = (Date.now() % 4000) / 4000;
+        const lat = p1[0] + (p2[0] - p1[0]) * step;
+        const lng = p1[1] + (p2[1] - p1[1]) * step;
+
+        if (step > 0.92) simIndex++;
+        updatePosition(lat, lng, simSpeed);
+      }, 600);
+    }
+
+    function changeRoute() { simIndex = 0; }
+    function adjustSimSpeed(delta) { simSpeed = Math.max(20, Math.min(200, simSpeed + delta)); }
+
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      document.getElementById('btnSound').textContent = soundEnabled ? '🔊 Звук: ВКЛ' : '🔇 Звук: ИЗКЛ';
+    }
+
+    function openAddModal() { document.getElementById('addModal').classList.add('visible'); }
+    function closeAddModal() { document.getElementById('addModal').classList.remove('visible'); }
+
+    function saveNewCamera() {
+      const type = document.getElementById('newType').value;
+      const limit = parseInt(document.getElementById('newLimit').value, 10);
+      const desc = document.getElementById('newDesc').value.trim() || 'Добавена от потребител';
+      const posMode = document.getElementById('newPosMode').value;
+
+      const target = posMode === 'center' ? map.getCenter() : currentPos;
+
+      cameras.push({
+        id: Date.now(),
+        lat: target.lat,
+        lng: target.lng,
+        type,
+        limit,
+        desc,
+        votes: 1
+      });
+
+      localStorage.setItem('bg_radar_cams_v1', JSON.stringify(cameras));
+      renderCameras();
+      closeAddModal();
+      document.getElementById('newDesc').value = '';
+    }
+
+    window.onload = initMap;
+  </script>
+</body>
+</html>
