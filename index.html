@@ -228,8 +228,7 @@
       { id: 8, lat: 42.6285, lng: 23.3610, type: 'fixed', limit: 80, desc: 'София – Околовръстен път (Младост)', votes: 63 },
       { id: 9, lat: 43.2046, lng: 27.8920, type: 'fixed', limit: 50, desc: 'Варна – бул. Владислав Варненчик', votes: 34 },
       { id: 10, lat: 42.7350, lng: 23.6890, type: 'tripod', limit: 140, desc: 'АМ Хемус – Витиня (тринога)', votes: 19 }
-    ];
-    let cameras = JSON.parse(localStorage.getItem('bg_radar_cams_v1')) || defaultCameras;
+    ];    let cameras = JSON.parse(localStorage.getItem('bg_radar_cams_v1')) || defaultCameras;
     let map, carMarker, markersLayer;
     let currentPos = { lat: 42.5410, lng: 27.5020 };
     let currentSpeed = 0;
@@ -502,3 +501,4 @@
   </script>
 </body>
 </html>
+
