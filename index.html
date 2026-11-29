@@ -218,7 +218,7 @@
 <body>
 
   <div class="top-bar">
-    <div class="pill">📡 BG Radar <span id="camCount" style="color:#38bdf8;"></span></div>
+    <div class="pill">📡 BG Radar <span id="camCount" style="color:#38bdf8;"></span> <span id="osmStatus" style="font-size:10px; color:#94a3b8;"></span></div>
     <div style="display:flex; gap:5px;">
       <button id="btnNav" class="btn btn-nav" onclick="toggleNavPanel()">🧭 Накъде?</button>
       <button id="btnGps" class="btn btn-gps" onclick="toggleGps()">📍 GPS</button>
@@ -465,6 +465,106 @@
       ]
     };
 
+    function parseSpeedLimit(raw) {
+      if (!raw) return 90;
+      const match = String(raw).match(/\d+/);
+      if (!match) return 90;
+      const val = parseInt(match[0], 10);
+      return (val >= 20 && val <= 160) ? val : 90;
+    }
+
+    async function loadBulgariaOsmCameras() {
+      const statusEl = document.getElementById('osmStatus');
+      const cachedRaw = localStorage.getItem('bg_radar_osm_cams_v1');
+      if (cachedRaw) {
+        try {
+          const cached = JSON.parse(cachedRaw);
+          if (Array.isArray(cached.items) && cached.items.length > 0) {
+            mergeOsmCameras(cached.items);
+            if (statusEl) statusEl.textContent = `• OSM (${cached.items.length})`;
+            if (Date.now() - (cached.ts || 0) < 24 * 60 * 60 * 1000) {
+              return;
+            }
+          }
+        } catch (e) {}
+      }
+
+      if (statusEl) statusEl.textContent = '• зарежда OSM...';
+
+      const query = `
+        [out:json][timeout:25];
+        area["ISO3166-1"="BG"][admin_level=2]->.bg;
+        (
+          node["highway"="speed_camera"](area.bg);
+          way["highway"="speed_camera"](area.bg);
+          node["enforcement"="maxspeed"](area.bg);
+        );
+        out center tags;
+      `;
+
+      const endpoints = [
+        'https://overpass-api.de/api/interpreter',
+        'https://overpass.kumi.systems/api/interpreter'
+      ];
+
+      for (const endpoint of endpoints) {
+        try {
+          const res = await fetch(endpoint, {
+            method: 'POST',
+            body: 'data=' + encodeURIComponent(query),
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
+          });
+          if (!res.ok) continue;
+          const data = await res.json();
+          if (!data || !Array.isArray(data.elements)) continue;
+
+          const parsed = [];
+          for (const el of data.elements) {
+            const lat = el.lat ?? el.center?.lat;
+            const lng = el.lon ?? el.center?.lon;
+            if (typeof lat !== 'number' || typeof lng !== 'number') continue;
+
+            const tags = el.tags || {};
+            const limit = parseSpeedLimit(tags.maxspeed || tags['maxspeed:hgv'] || tags['enforcement:maxspeed']);
+            const desc = tags.name || tags.description || tags.ref || 'Камера за скорост (OpenStreetMap)';
+            parsed.push({
+              id: 900000000 + el.id,
+              lat: Number(lat.toFixed(6)),
+              lng: Number(lng.toFixed(6)),
+              type: 'fixed',
+              limit,
+              desc,
+              votes: 10
+            });
+          }
+
+          if (parsed.length > 0) {
+            localStorage.setItem('bg_radar_osm_cams_v1', JSON.stringify({ ts: Date.now(), items: parsed }));
+            mergeOsmCameras(parsed);
+            if (statusEl) statusEl.textContent = `• OSM (${parsed.length})`;
+            return;
+          }
+        } catch (e) {}
+      }
+
+      if (statusEl) statusEl.textContent = '';
+    }
+
+    function mergeOsmCameras(osmItems) {
+      let added = 0;
+      for (const item of osmItems) {
+        const existsNearby = cameras.some(c => getDistanceMeters(c.lat, c.lng, item.lat, item.lng) < 45);
+        if (!existsNearby) {
+          cameras.push(item);
+          added++;
+        }
+      }
+      if (added > 0) {
+        localStorage.setItem('bg_radar_cams_v5', JSON.stringify(cameras));
+        renderCameras();
+      }
+    }
+
     function speakBg(text, force = false) {
       if (!soundEnabled || !('speechSynthesis' in window)) return;
       const now = Date.now();
@@ -566,6 +666,7 @@
 
       renderCameras();
       requestWakeLock();
+      loadBulgariaOsmCameras();
     }
 
     function toggleNightMode() {
@@ -1090,7 +1191,7 @@
 
     function exportAddedCameras() {
       const defaultIds = new Set(defaultCameras.map(c => c.id));
-      const customOnes = cameras.filter(c => !defaultIds.has(c.id));
+      const customOnes = cameras.filter(c => !defaultIds.has(c.id) && c.id < 900000000);
       if (customOnes.length === 0) {
         alert('Нямаш ръчно добавени нови сигнали за експортиране.');
         return;
