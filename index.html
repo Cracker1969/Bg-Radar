@@ -1,3 +1,9 @@
+https://bg-radar-default-rtdb.europe-west1.firebasedatabase.app
+```[span_0](start_span)[span_0](end_span)[span_1](start_span)[span_1](end_span)
+
+Ето пълния обновен `index.html` с вече вграден този адрес — само го копираш целият, слагаш го в `index.html` в GitHub и го качваш:
+
+```html
 <!DOCTYPE html>
 <html lang="bg">
 <head>
@@ -234,7 +240,7 @@
 <body>
 
   <div class="top-bar">
-    <div class="pill">📡 BG Radar 3D <span id="camCount" style="color:#38bdf8;"></span> <span id="osmStatus" style="font-size:10px; color:#94a3b8;"></span></div>
+    <div class="pill">📡 BG Radar 3D <span id="camCount" style="color:#38bdf8;"></span> <span id="liveStatus" style="font-size:10px; color:#34d399;"></span> <span id="osmStatus" style="font-size:10px; color:#94a3b8;"></span></div>
     <div style="display:flex; gap:5px;">
       <button id="btnNav" class="btn btn-nav" onclick="toggleNavPanel()">🧭 Накъде?</button>
       <button id="btnGps" class="btn btn-gps" onclick="toggleGps()">📍 GPS</button>
@@ -360,6 +366,9 @@
       });
     }
 
+    const FIREBASE_DB_URL = 'https://bg-radar-default-rtdb.europe-west1.firebasedatabase.app';
+    const POLICE_TTL_MS = 2 * 60 * 60 * 1000; // Патрулите изтичат автоматично след 2 часа
+
     const defaultCameras = [
       { id: 1, lat: 42.5485, lng: 27.5190, type: 'fixed', limit: 90, desc: 'Поморие – път I-9 (E87) при Поморие', votes: 24 },
       { id: 2, lat: 42.6520, lng: 27.6980, type: 'fixed', limit: 60, desc: 'Несебър – път I-9 (E87), Слънчев бряг, кв. Камелия', votes: 31 },
@@ -446,7 +455,7 @@
       { id: 117, lat: 42.5450, lng: 22.9850, type: 'section', limit: 90, desc: 'Средна скорост: Път I-6 (Беланица – Радомир)', votes: 22 }
     ];
 
-    let cameras = JSON.parse(localStorage.getItem('bg_radar_cams_v7')) || defaultCameras;
+    let cameras = pruneExpiredPolice(JSON.parse(localStorage.getItem('bg_radar_cams_v8')) || defaultCameras);
     let map, carMarker, destMarker;
     let camMarkers = [];
     let currentPos = { lat: 42.5585, lng: 27.6415 };
@@ -488,6 +497,82 @@
         [42.6350, 23.3850], [42.6450, 23.4050]
       ]
     };
+
+    function getCleanDbUrl() {
+      return (FIREBASE_DB_URL || '').trim().replace(/\/+$/, '');
+    }
+
+    function pruneExpiredPolice(list) {
+      const now = Date.now();
+      return (list || []).filter(c => {
+        if (c.type !== 'police') return true;
+        const ts = c.updatedAt || c.createdAt || c.id || now;
+        return (now - ts) < POLICE_TTL_MS;
+      });
+    }
+
+    function updateLiveStatusBadge(modeText, color = '#34d399') {
+      const el = document.getElementById('liveStatus');
+      if (!el) return;
+      el.textContent = modeText;
+      el.style.color = color;
+    }
+
+    async function pushLiveSignalToCloud(cam, deleted = false) {
+      const base = getCleanDbUrl();
+      if (!base) return;
+      try {
+        const url = `${base}/bg_radar_live/${cam.id}.json`;
+        if (deleted) {
+          await fetch(url, { method: 'DELETE' });
+        } else {
+          await fetch(url, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(cam)
+          });
+        }
+      } catch (e) {}
+    }
+
+    async function syncLiveSignalsFromCloud() {
+      const base = getCleanDbUrl();
+      if (!base) {
+        updateLiveStatusBadge('• Локално', '#fbbf24');
+        return;
+      }
+
+      try {
+        const res = await fetch(`${base}/bg_radar_live.json`);
+        if (!res.ok) return;
+        const data = await res.json();
+        updateLiveStatusBadge('• Онлайн', '#34d399');
+
+        const cloudItems = data && typeof data === 'object' ? Object.values(data) : [];
+        const validCloudPolice = pruneExpiredPolice(cloudItems).filter(c => c.type === 'police');
+        const cloudPoliceIds = new Set(validCloudPolice.map(c => c.id));
+
+        cameras = cameras.filter(c => {
+          if (c.type !== 'police') return true;
+          return cloudPoliceIds.has(c.id);
+        });
+
+        for (const cp of validCloudPolice) {
+          const existingIdx = cameras.findIndex(c => c.id === cp.id);
+          if (existingIdx === -1) {
+            cameras.push(cp);
+          } else if ((cp.updatedAt || 0) >= (cameras[existingIdx].updatedAt || 0)) {
+            cameras[existingIdx] = cp;
+          }
+        }
+
+        cameras = pruneExpiredPolice(cameras);
+        localStorage.setItem('bg_radar_cams_v8', JSON.stringify(cameras));
+        renderCameras();
+      } catch (e) {
+        updateLiveStatusBadge('• Офлайн', '#f87171');
+      }
+    }
 
     function parseSpeedLimit(raw) {
       if (!raw) return 90;
@@ -584,7 +669,7 @@
         }
       }
       if (added > 0) {
-        localStorage.setItem('bg_radar_cams_v7', JSON.stringify(cameras));
+        localStorage.setItem('bg_radar_cams_v8', JSON.stringify(cameras));
         renderCameras();
       }
     }
@@ -720,6 +805,8 @@
       renderCameras();
       requestWakeLock();
       loadBulgariaOsmCameras();
+      syncLiveSignalsFromCloud();
+      setInterval(syncLiveSignalsFromCloud, 15000);
       toggleGps(true);
     }
 
@@ -792,6 +879,7 @@
     }
 
     function renderCameras() {
+      cameras = pruneExpiredPolice(cameras);
       camMarkers.forEach(m => m.remove());
       camMarkers = [];
       document.getElementById('camCount').textContent = `(${cameras.length})`;
@@ -837,8 +925,12 @@
     }
 
     function removeCam(id) {
+      const targetCam = cameras.find(c => c.id === id);
       cameras = cameras.filter(c => c.id !== id);
-      localStorage.setItem('bg_radar_cams_v7', JSON.stringify(cameras));
+      localStorage.setItem('bg_radar_cams_v8', JSON.stringify(cameras));
+      if (targetCam && targetCam.type === 'police') {
+        pushLiveSignalToCloud(targetCam, true);
+      }
       if (lastAlertCamId === id) {
         lastAlertCamId = null;
         document.getElementById('alertBanner').classList.remove('visible');
@@ -852,10 +944,18 @@
       const idx = cameras.findIndex(c => c.id === id);
       if (idx === -1) return;
       cameras[idx].votes += delta;
-      if (cameras[idx].votes <= -3) {
+      if (delta > 0 && cameras[idx].type === 'police') {
+        cameras[idx].updatedAt = Date.now();
+      }
+      const deleted = cameras[idx].votes <= -3;
+      const itemRef = cameras[idx];
+      if (deleted) {
         cameras.splice(idx, 1);
       }
-      localStorage.setItem('bg_radar_cams_v7', JSON.stringify(cameras));
+      localStorage.setItem('bg_radar_cams_v8', JSON.stringify(cameras));
+      if (itemRef && itemRef.type === 'police') {
+        pushLiveSignalToCloud(itemRef, deleted);
+      }
       renderCameras();
       closeAllPopups();
     }
@@ -1355,18 +1455,25 @@
       const posMode = document.getElementById('newPosMode').value;
 
       const target = posMode === 'center' ? map.getCenter() : currentPos;
+      const now = Date.now();
 
-      cameras.push({
-        id: Date.now(),
+      const newCam = {
+        id: now,
         lat: Number(target.lat.toFixed(6)),
         lng: Number(target.lng.toFixed(6)),
         type,
         limit,
         desc,
-        votes: 1
-      });
+        votes: 1,
+        createdAt: now,
+        updatedAt: now
+      };
 
-      localStorage.setItem('bg_radar_cams_v7', JSON.stringify(cameras));
+      cameras.push(newCam);
+      localStorage.setItem('bg_radar_cams_v8', JSON.stringify(cameras));
+      if (type === 'police') {
+        pushLiveSignalToCloud(newCam, false);
+      }
       renderCameras();
       closeAddModal();
       document.getElementById('newDesc').value = '';
