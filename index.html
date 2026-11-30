@@ -64,7 +64,7 @@
       font-weight: 800; font-size: 13px; cursor: pointer; flex-shrink: 0;
     }
     .nav-results {
-      max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;
+      max-height: 210px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;
     }
     .nav-result-item {
       background: #1e293b; padding: 9px 12px; border-radius: 10px; font-size: 13px;
@@ -172,6 +172,7 @@
     .btn-3d { color: #a78bfa; border-color: #a78bfa; }
     .btn-3d.active { background: #5b21b6; color: #fff; border-color: #c4b5fd; }
     .btn-recenter { color: #38bdf8; border-color: #38bdf8; }
+    .btn-recenter.following { background: #0369a1; color: #fff; }
     .btn-add {
       background: #ef4444; color: #fff; border: none; padding: 13px 18px; border-radius: 999px;
       font-size: 14px; font-weight: 800; box-shadow: 0 6px 20px rgba(239, 68, 68, 0.5); cursor: pointer;
@@ -213,7 +214,7 @@
     .car-arrow-inner {
       width: 40px; height: 40px;
       display: flex; align-items: center; justify-content: center;
-      transition: transform 0.25s linear;
+      transition: transform 0.2s linear;
       filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.75));
     }
 
@@ -224,6 +225,10 @@
     }
     .maplibregl-popup-tip { border-top-color: #1e293b !important; border-bottom-color: #1e293b !important; }
     .maplibregl-popup-close-button { color: #cbd5e1 !important; font-size: 18px; padding: 4px 8px; }
+    .btn-drive-here {
+      margin-top: 8px; width: 100%; padding: 8px 10px; border: none; border-radius: 8px;
+      background: #10b981; color: #052e16; font-weight: 800; font-size: 12px; cursor: pointer;
+    }
     .vote-row { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
     .vote-btn { flex: 1; padding: 6px 8px; border: none; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; min-width: 75px; }
     .vote-yes { background: #16a34a; color: #fff; }
@@ -244,7 +249,7 @@
 
   <div id="navPanel" class="nav-panel">
     <div class="nav-search-row">
-      <input id="navInput" type="text" placeholder="Накъде? (напр. Бургас, Варна...)" onkeydown="if(event.key==='Enter') searchDestination()" />
+      <input id="navInput" type="text" placeholder="Град, улица, блок... или цъкни на картата" onkeydown="if(event.key==='Enter') searchDestination()" />
       <button id="btnMic" class="btn-mic" onclick="startVoiceSearch()" title="Гласово търсене">🎤</button>
       <button class="btn-search" onclick="searchDestination()">Търси</button>
     </div>
@@ -301,7 +306,7 @@
       <div class="mini-row">
         <button id="btn3D" class="btn-small-pill btn-3d active" onclick="toggle3D()">🧊 3D</button>
         <button id="btnTheme" class="btn-small-pill" onclick="toggleNightMode()">🌙 Нощ</button>
-        <button class="btn-small-pill btn-recenter" onclick="recenterMap()">🎯 Център</button>
+        <button id="btnRecenter" class="btn-small-pill btn-recenter following" onclick="recenterMap()">🎯 Следи</button>
       </div>
       <button id="btnSound" class="btn-small-pill" onclick="toggleSound()">🔊 Глас: ВКЛ</button>
       <button class="btn-add" onclick="openAddModal()">+ Добави камера</button>
@@ -449,14 +454,16 @@
       { id: 117, lat: 42.5450, lng: 22.9850, type: 'section', limit: 90, desc: 'Средна скорост: Път I-6 (Беланица – Радомир)', votes: 22 }
     ];
 
-    let cameras = pruneExpiredPolice(JSON.parse(localStorage.getItem('bg_radar_cams_v8')) || defaultCameras);
-    let map, carMarker, destMarker;
+    let cameras = pruneExpiredPolice(JSON.parse(localStorage.getItem('bg_radar_cams_v9')) || defaultCameras);
+    let map, carMarker, destMarker, tapPopup;
     let camMarkers = [];
     let currentPos = { lat: 42.5585, lng: 27.6415 };
     let prevPos = null;
+    let prevPosTime = 0;
     let currentHeading = 0;
     let currentSpeed = 0;
     let is3D = true;
+    let followMode = true;
     let gpsWatchId = null;
     let simInterval = null;
     let simSpeed = 95;
@@ -491,6 +498,19 @@
         [42.6350, 23.3850], [42.6450, 23.4050]
       ]
     };
+
+    function saveCamsStorage() {
+      localStorage.setItem('bg_radar_cams_v9', JSON.stringify(cameras));
+    }
+
+    function setFollowMode(enabled) {
+      followMode = enabled;
+      const btn = document.getElementById('btnRecenter');
+      if (btn) {
+        btn.classList.toggle('following', followMode);
+        btn.textContent = followMode ? '🎯 Следи' : '🎯 Център';
+      }
+    }
 
     function getCleanDbUrl() {
       return (FIREBASE_DB_URL || '').trim().replace(/\/+$/, '');
@@ -561,7 +581,7 @@
         }
 
         cameras = pruneExpiredPolice(cameras);
-        localStorage.setItem('bg_radar_cams_v8', JSON.stringify(cameras));
+        saveCamsStorage();
         renderCameras();
       } catch (e) {
         updateLiveStatusBadge('• Офлайн', '#f87171');
@@ -578,7 +598,7 @@
 
     async function loadBulgariaOsmCameras() {
       const statusEl = document.getElementById('osmStatus');
-      const cachedRaw = localStorage.getItem('bg_radar_osm_cams_v1');
+      const cachedRaw = localStorage.getItem('bg_radar_osm_cams_v2');
       if (cachedRaw) {
         try {
           const cached = JSON.parse(cachedRaw);
@@ -642,7 +662,7 @@
           }
 
           if (parsed.length > 0) {
-            localStorage.setItem('bg_radar_osm_cams_v1', JSON.stringify({ ts: Date.now(), items: parsed }));
+            localStorage.setItem('bg_radar_osm_cams_v2', JSON.stringify({ ts: Date.now(), items: parsed }));
             mergeOsmCameras(parsed);
             if (statusEl) statusEl.textContent = `• OSM (${parsed.length})`;
             return;
@@ -663,7 +683,7 @@
         }
       }
       if (added > 0) {
-        localStorage.setItem('bg_radar_cams_v8', JSON.stringify(cameras));
+        saveCamsStorage();
         renderCameras();
       }
     }
@@ -712,12 +732,12 @@
 
       rec.onerror = () => {
         btnMic.classList.remove('listening');
-        document.getElementById('navInput').placeholder = 'Накъде? (напр. Бургас, Варна...)';
+        document.getElementById('navInput').placeholder = 'Град, улица, блок... или цъкни на картата';
       };
 
       rec.onend = () => {
         btnMic.classList.remove('listening');
-        document.getElementById('navInput').placeholder = 'Накъде? (напр. Бургас, Варна...)';
+        document.getElementById('navInput').placeholder = 'Град, улица, блок... или цъкни на картата';
       };
 
       rec.start();
@@ -752,6 +772,38 @@
       return wrap;
     }
 
+    function startNavFromTap(lat, lng, labelText) {
+      if (tapPopup) {
+        tapPopup.remove();
+        tapPopup = null;
+      }
+      startNavigation(lat, lng, labelText || `Точка (${lat.toFixed(5)}, ${lng.toFixed(5)})`);
+    }
+
+    function handleMapTap(e) {
+      const clickedMarker = e.originalEvent?.target?.closest?.('.maplibregl-marker');
+      if (clickedMarker) return;
+
+      const { lat, lng } = e.lngLat;
+      const distKm = (getDistanceMeters(currentPos.lat, currentPos.lng, lat, lng) / 1000).toFixed(1);
+      const safeLabel = `Избрана точка (${lat.toFixed(5)}, ${lng.toFixed(5)})`.replace(/'/g, "\\'");
+
+      if (tapPopup) tapPopup.remove();
+
+      const html = `
+        <div style="min-width:175px;">
+          <div style="font-size:13px; font-weight:800;">📍 Маркирана точка</div>
+          <div style="font-size:11px; color:#cbd5e1; margin-top:3px;">Разстояние: ~${distKm} км</div>
+          <button class="btn-drive-here" onclick="startNavFromTap(${lat.toFixed(6)}, ${lng.toFixed(6)}, '${safeLabel}')">🧭 Карай дотук</button>
+        </div>
+      `;
+
+      tapPopup = new maplibregl.Popup({ offset: 12, closeButton: true })
+        .setLngLat([lng, lat])
+        .setHTML(html)
+        .addTo(map);
+    }
+
     function initMap() {
       map = new maplibregl.Map({
         container: 'map',
@@ -763,6 +815,12 @@
         maxPitch: 75,
         attributionControl: false
       });
+
+      map.on('dragstart', () => {
+        setFollowMode(false);
+      });
+
+      map.on('click', handleMapTap);
 
       map.on('load', () => {
         if (!map.getSource('route-src')) {
@@ -804,16 +862,33 @@
       toggleGps(true);
     }
 
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        requestWakeLock();
+        if (gpsWatchId !== null && navigator.geolocation) {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              const kmh = (typeof pos.coords.speed === 'number' && pos.coords.speed >= 0)
+                ? pos.coords.speed * 3.6
+                : currentSpeed;
+              updatePosition(pos.coords.latitude, pos.coords.longitude, kmh, pos.coords.heading);
+            },
+            () => {},
+            { enableHighAccuracy: true, maximumAge: 2000, timeout: 8000 }
+          );
+        }
+      }
+    });
+
     function toggle3D() {
       is3D = !is3D;
       const btn = document.getElementById('btn3D');
       btn.classList.toggle('active', is3D);
       btn.textContent = is3D ? '🧊 3D' : '🗺️ 2D';
 
-      map.easeTo({
+      map.jumpTo({
         pitch: is3D ? 58 : 0,
-        bearing: is3D ? currentHeading : 0,
-        duration: 500
+        bearing: is3D ? currentHeading : 0
       });
 
       const arrowEl = document.getElementById('carArrowInner');
@@ -829,12 +904,12 @@
     }
 
     function recenterMap() {
-      map.easeTo({
+      setFollowMode(true);
+      map.jumpTo({
         center: [currentPos.lng, currentPos.lat],
-        zoom: 16.5,
+        zoom: Math.max(map.getZoom(), 16.2),
         pitch: is3D ? 58 : 0,
-        bearing: is3D ? currentHeading : 0,
-        duration: 500
+        bearing: is3D ? currentHeading : 0
       });
     }
 
@@ -921,7 +996,7 @@
     function removeCam(id) {
       const targetCam = cameras.find(c => c.id === id);
       cameras = cameras.filter(c => c.id !== id);
-      localStorage.setItem('bg_radar_cams_v8', JSON.stringify(cameras));
+      saveCamsStorage();
       if (targetCam && targetCam.type === 'police') {
         pushLiveSignalToCloud(targetCam, true);
       }
@@ -946,7 +1021,7 @@
       if (deleted) {
         cameras.splice(idx, 1);
       }
-      localStorage.setItem('bg_radar_cams_v8', JSON.stringify(cameras));
+      saveCamsStorage();
       if (itemRef && itemRef.type === 'police') {
         pushLiveSignalToCloud(itemRef, deleted);
       }
@@ -1043,31 +1118,52 @@
     }
 
     function updatePosition(lat, lng, speedKmh, gpsHeading = null) {
-      if (gpsHeading !== null && !isNaN(gpsHeading)) {
-        currentHeading = gpsHeading;
-      } else if (prevPos) {
-        const moved = getDistanceMeters(prevPos.lat, prevPos.lng, lat, lng);
-        if (moved > 2) {
+      const now = Date.now();
+      let moved = 0;
+
+      if (prevPos) {
+        moved = getDistanceMeters(prevPos.lat, prevPos.lng, lat, lng);
+        if (moved > 3) {
           currentHeading = calculateBearing(prevPos.lat, prevPos.lng, lat, lng);
         }
       }
-      prevPos = { lat, lng };
-      currentPos = { lat, lng };
-      currentSpeed = Math.round(speedKmh || 0);
 
-      carMarker.setLngLat([lng, lat]);
+      if (typeof gpsHeading === 'number' && !isNaN(gpsHeading) && moved > 3) {
+        currentHeading = gpsHeading;
+      }
+
+      let computedSpeed = (typeof speedKmh === 'number' && !isNaN(speedKmh) && speedKmh >= 0)
+        ? speedKmh
+        : 0;
+
+      if (computedSpeed < 2 && prevPos && prevPosTime > 0 && moved > 4) {
+        const dtSec = (now - prevPosTime) / 1000;
+        if (dtSec > 0.3 && dtSec < 30) {
+          computedSpeed = (moved / dtSec) * 3.6;
+        }
+      }
+
+      prevPos = { lat, lng };
+      prevPosTime = now;
+      currentPos = { lat, lng };
+      currentSpeed = Math.round(computedSpeed);
+
+      if (carMarker) {
+        carMarker.setLngLat([lng, lat]);
+      }
+
       const arrowEl = document.getElementById('carArrowInner');
       if (arrowEl) {
         arrowEl.style.transform = is3D ? 'rotate(0deg)' : `rotate(${currentHeading}deg)`;
       }
 
-      map.easeTo({
-        center: [lng, lat],
-        bearing: is3D ? currentHeading : 0,
-        pitch: is3D ? 58 : 0,
-        duration: 450,
-        easing: t => t
-      });
+      if (map && followMode) {
+        map.jumpTo({
+          center: [lng, lat],
+          bearing: is3D ? currentHeading : 0,
+          pitch: is3D ? 58 : 0
+        });
+      }
 
       const speedEl = document.getElementById('speedVal');
       const speedBox = document.getElementById('speedometer');
@@ -1171,28 +1267,72 @@
       }
     }
 
+    function normalizeAddressQuery(raw) {
+      return raw
+        .replace(/\bбл\.?\s*/gi, 'блок ')
+        .replace(/\bвх\.?\s*/gi, 'вход ')
+        .replace(/\bж\.?\s*к\.?\s*/gi, '')
+        .replace(/\bул\.?\s*/gi, '')
+        .replace(/\bбул\.?\s*/gi, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    function formatPlaceLabel(place) {
+      const a = place.address || {};
+      const city = a.city || a.town || a.village || a.municipality || '';
+      const suburb = a.suburb || a.neighbourhood || a.quarter || '';
+      const road = a.road || '';
+      const house = a.house_number || '';
+      const parts = [];
+      if (city) parts.push(city);
+      if (suburb && suburb !== city) parts.push(suburb);
+      if (road) parts.push(road);
+      if (house) parts.push(`№/бл. ${house}`);
+      return parts.length > 0 ? parts.join(', ') : place.display_name;
+    }
+
+    async function fetchNominatimCandidates(q) {
+      const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=bg&addressdetails=1&limit=8&q=${encodeURIComponent(q)}`;
+      const res = await fetch(url);
+      if (!res.ok) return [];
+      const data = await res.json();
+      return Array.isArray(data) ? data : [];
+    }
+
     async function searchDestination() {
-      const query = document.getElementById('navInput').value.trim();
-      if (!query) return;
+      const rawQuery = document.getElementById('navInput').value.trim();
+      if (!rawQuery) return;
       const resultsBox = document.getElementById('navResults');
-      resultsBox.innerHTML = '<div class="nav-result-item">Търсене на адрес...</div>';
+      resultsBox.innerHTML = '<div class="nav-result-item">Търсене на адрес и сгради...</div>';
 
       try {
-        const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=bg&limit=5&q=${encodeURIComponent(query)}`;
-        const res = await fetch(url);
-        const data = await res.json();
+        const cleaned = normalizeAddressQuery(rawQuery);
+        let results = await fetchNominatimCandidates(cleaned);
 
-        if (!data || data.length === 0) {
-          resultsBox.innerHTML = '<div class="nav-result-item">Няма намерени резултати в България.</div>';
+        if (results.length === 0 && cleaned !== rawQuery) {
+          results = await fetchNominatimCandidates(rawQuery);
+        }
+
+        if (results.length === 0) {
+          const withoutNumber = cleaned.replace(/\b\d+[а-яa-z0-9/-]*\b/gi, '').replace(/\s+/g, ' ').trim();
+          if (withoutNumber && withoutNumber !== cleaned) {
+            results = await fetchNominatimCandidates(withoutNumber);
+          }
+        }
+
+        if (!results || results.length === 0) {
+          resultsBox.innerHTML = '<div class="nav-result-item">Няма намерен точен адрес. Пробвай само град и улица или цъкни директно с пръст на картата.</div>';
           return;
         }
 
         resultsBox.innerHTML = '';
-        data.forEach(place => {
+        results.forEach(place => {
           const item = document.createElement('div');
           item.className = 'nav-result-item';
-          item.textContent = place.display_name;
-          item.onclick = () => startNavigation(parseFloat(place.lat), parseFloat(place.lon), place.display_name);
+          const shortTitle = formatPlaceLabel(place);
+          item.innerHTML = `<div style="font-weight:700;">${shortTitle}</div><div style="font-size:11px; color:#94a3b8; margin-top:2px;">${place.display_name}</div>`;
+          item.onclick = () => startNavigation(parseFloat(place.lat), parseFloat(place.lon), shortTitle);
           resultsBox.appendChild(item);
         });
       } catch (e) {
@@ -1264,6 +1404,11 @@
     async function startNavigation(destLat, destLng, destName) {
       document.getElementById('navPanel').classList.remove('visible');
       document.getElementById('btnNav').classList.remove('active');
+      if (tapPopup) {
+        tapPopup.remove();
+        tapPopup = null;
+      }
+      setFollowMode(true);
 
       try {
         const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${currentPos.lng},${currentPos.lat};${destLng},${destLat}?overview=full&geometries=geojson&steps=true&alternatives=true`;
@@ -1323,6 +1468,7 @@
 
         const coords = rawRoutes[fastestIdx].geometry.coordinates;
         if (coords && coords.length > 1) {
+          setFollowMode(false);
           const bounds = coords.reduce((b, c) => b.extend(c), new maplibregl.LngLatBounds(coords[0], coords[0]));
           map.fitBounds(bounds, { padding: 70, pitch: 0, duration: 700 });
           setTimeout(() => {
@@ -1363,12 +1509,15 @@
         return;
       }
 
+      setFollowMode(true);
       btn.classList.add('active');
       btn.textContent = '📍 GPS ВКЛ';
 
       gpsWatchId = navigator.geolocation.watchPosition(
         (pos) => {
-          const kmh = pos.coords.speed ? pos.coords.speed * 3.6 : 0;
+          const kmh = (typeof pos.coords.speed === 'number' && pos.coords.speed >= 0)
+            ? pos.coords.speed * 3.6
+            : null;
           updatePosition(pos.coords.latitude, pos.coords.longitude, kmh, pos.coords.heading);
         },
         (err) => {
@@ -1380,7 +1529,7 @@
             alert('Моля, разрешете достъп до местоположението (GPS) в настройките на телефона.');
           }
         },
-        { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
+        { enableHighAccuracy: true, maximumAge: 500, timeout: 10000 }
       );
     }
 
@@ -1399,6 +1548,7 @@
 
       if (gpsWatchId !== null) toggleGps();
 
+      setFollowMode(true);
       btn.classList.add('active');
       panel.classList.add('visible');
       simIndex = 0;
@@ -1415,7 +1565,7 @@
 
         if (step > 0.92) simIndex++;
         updatePosition(lat, lng, simSpeed);
-      }, 600);
+      }, 400);
     }
 
     function changeRoute() { simIndex = 0; }
@@ -1464,7 +1614,7 @@
       };
 
       cameras.push(newCam);
-      localStorage.setItem('bg_radar_cams_v8', JSON.stringify(cameras));
+      saveCamsStorage();
       if (type === 'police') {
         pushLiveSignalToCloud(newCam, false);
       }
