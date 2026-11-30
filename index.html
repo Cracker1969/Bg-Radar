@@ -164,7 +164,7 @@
     .speed-unit { font-size: 11px; color: #94a3b8; margin-top: 3px; font-weight: 700; }
 
     .right-actions { pointer-events: auto; display: flex; flex-direction: column; gap: 7px; align-items: flex-end; }
-    .mini-row { display: flex; gap: 6px; }
+    .mini-row { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
     .btn-small-pill {
       background: rgba(15, 23, 42, 0.92); color: #f8fafc; border: 1px solid #475569;
       padding: 7px 11px; border-radius: 999px; font-size: 12px; font-weight: 700; cursor: pointer;
@@ -308,7 +308,11 @@
         <button id="btnTheme" class="btn-small-pill" onclick="toggleNightMode()">🌙 Нощ</button>
         <button id="btnRecenter" class="btn-small-pill btn-recenter following" onclick="recenterMap()">🎯 Следи</button>
       </div>
-      <button id="btnSound" class="btn-small-pill" onclick="toggleSound()">🔊 Глас: ВКЛ</button>
+      <div class="mini-row">
+        <button id="btnVoiceGender" class="btn-small-pill" onclick="toggleVoiceGender()">👩 Глас: Жена</button>
+        <button id="btnVoiceTest" class="btn-small-pill" onclick="testVoice()">▶ Проба</button>
+        <button id="btnSound" class="btn-small-pill" onclick="toggleSound()">🔊 Звук: ВКЛ</button>
+      </div>
       <button class="btn-add" onclick="openAddModal()">+ Добави камера</button>
     </div>
   </div>
@@ -469,6 +473,7 @@
     let simSpeed = 95;
     let simIndex = 0;
     let soundEnabled = true;
+    let voiceGender = localStorage.getItem('bg_radar_voice_gender') || 'female';
     let nightMode = false;
     let lastBeepTime = 0;
     let lastSpokenKey = '';
@@ -688,6 +693,54 @@
       }
     }
 
+    function updateVoiceGenderButton() {
+      const btn = document.getElementById('btnVoiceGender');
+      if (!btn) return;
+      btn.textContent = voiceGender === 'male' ? '👨 Глас: Мъж' : '👩 Глас: Жена';
+    }
+
+    function toggleVoiceGender() {
+      voiceGender = voiceGender === 'male' ? 'female' : 'male';
+      localStorage.setItem('bg_radar_voice_gender', voiceGender);
+      updateVoiceGenderButton();
+      if (soundEnabled) {
+        const label = voiceGender === 'male' ? 'мъжки глас' : 'женски глас';
+        speakBg(`Превключено на ${label}.`, true);
+      }
+    }
+
+    function pickBgVoice(gender) {
+      if (!('speechSynthesis' in window)) return null;
+      const voices = window.speechSynthesis.getVoices() || [];
+      const bgVoices = voices.filter(v => v.lang && v.lang.toLowerCase().startsWith('bg'));
+      const pool = bgVoices.length > 0 ? bgVoices : voices;
+      if (pool.length === 0) return null;
+
+      const maleHints = ['male', 'man', 'kalin', 'ivan', 'boris', 'georg', 'dimitar', 'nikolai'];
+      const femaleHints = ['female', 'woman', 'raya', 'elena', 'maria', 'sofia', 'irina', 'elena'];
+      const hints = gender === 'male' ? maleHints : femaleHints;
+
+      const matched = pool.find(v => {
+        const n = (v.name || '').toLowerCase();
+        return hints.some(h => n.includes(h));
+      });
+      if (matched) return matched;
+
+      if (bgVoices.length >= 2) {
+        return gender === 'male' ? bgVoices[bgVoices.length - 1] : bgVoices[0];
+      }
+      return bgVoices[0] || pool[0];
+    }
+
+    function testVoice() {
+      if (!soundEnabled) {
+        soundEnabled = true;
+        document.getElementById('btnSound').textContent = '🔊 Звук: ВКЛ';
+      }
+      const who = voiceGender === 'male' ? 'мъжкия глас' : 'женския глас';
+      speakBg(`Това е проба на навигацията с ${who}. След 200 метра завийте надясно.`, true);
+    }
+
     function speakBg(text, force = false) {
       if (!soundEnabled || !('speechSynthesis' in window)) return;
       const now = Date.now();
@@ -699,11 +752,17 @@
         window.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(text);
         utter.lang = 'bg-BG';
-        utter.rate = 1.03;
-        utter.pitch = 1.0;
-        const voices = window.speechSynthesis.getVoices();
-        const bgVoice = voices.find(v => v.lang && v.lang.toLowerCase().startsWith('bg'));
-        if (bgVoice) utter.voice = bgVoice;
+        const chosenVoice = pickBgVoice(voiceGender);
+        if (chosenVoice) utter.voice = chosenVoice;
+
+        if (voiceGender === 'male') {
+          utter.rate = 0.96;
+          utter.pitch = 0.84;
+        } else {
+          utter.rate = 0.98;
+          utter.pitch = 1.14;
+        }
+
         window.speechSynthesis.speak(utter);
       } catch (e) {}
     }
@@ -805,6 +864,14 @@
     }
 
     function initMap() {
+      updateVoiceGenderButton();
+      if ('speechSynthesis' in window && typeof window.speechSynthesis.getVoices === 'function') {
+        window.speechSynthesis.getVoices();
+        window.speechSynthesis.onvoiceschanged = () => {
+          window.speechSynthesis.getVoices();
+        };
+      }
+
       map = new maplibregl.Map({
         container: 'map',
         style: 'https://tiles.openfreemap.org/styles/liberty',
@@ -1573,7 +1640,7 @@
 
     function toggleSound() {
       soundEnabled = !soundEnabled;
-      document.getElementById('btnSound').textContent = soundEnabled ? '🔊 Глас: ВКЛ' : '🔇 Глас: ИЗКЛ';
+      document.getElementById('btnSound').textContent = soundEnabled ? '🔊 Звук: ВКЛ' : '🔇 Звук: ИЗКЛ';
       if (!soundEnabled && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
       }
