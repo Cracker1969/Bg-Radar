@@ -372,6 +372,18 @@
     const FIREBASE_DB_URL = 'https://bg-radar-default-rtdb.europe-west1.firebasedatabase.app';
     const POLICE_TTL_MS = 2 * 60 * 60 * 1000;
 
+    // Препоръчителни локални аудио файлове в ./audio/female/<clip>.mp3 и ./audio/male/<clip>.mp3
+    const AUDIO_CLIPS = {
+      turn_left: 'turn_left.mp3',
+      turn_right: 'turn_right.mp3',
+      straight: 'straight.mp3',
+      roundabout: 'roundabout.mp3',
+      arrive: 'arrive.mp3',
+      speed_cam: 'speed_cam.mp3',
+      police: 'police.mp3',
+      avg_speed: 'avg_speed.mp3'
+    };
+
     const defaultCameras = [
       { id: 1, lat: 42.5485, lng: 27.5190, type: 'fixed', limit: 90, desc: 'Поморие – път I-9 (E87) при Поморие', votes: 24 },
       { id: 2, lat: 42.6520, lng: 27.6980, type: 'fixed', limit: 60, desc: 'Несебър – път I-9 (E87), Слънчев бряг, кв. Камелия', votes: 31 },
@@ -474,6 +486,7 @@
     let simIndex = 0;
     let soundEnabled = true;
     let voiceGender = localStorage.getItem('bg_radar_voice_gender') || 'female';
+    let currentAudioObj = null;
     let nightMode = false;
     let lastBeepTime = 0;
     let lastSpokenKey = '';
@@ -717,7 +730,7 @@
       if (pool.length === 0) return null;
 
       const maleHints = ['male', 'man', 'kalin', 'ivan', 'boris', 'georg', 'dimitar', 'nikolai'];
-      const femaleHints = ['female', 'woman', 'raya', 'elena', 'maria', 'sofia', 'irina', 'elena'];
+      const femaleHints = ['female', 'woman', 'raya', 'elena', 'maria', 'sofia', 'irina'];
       const hints = gender === 'male' ? maleHints : femaleHints;
 
       const matched = pool.find(v => {
@@ -732,22 +745,8 @@
       return bgVoices[0] || pool[0];
     }
 
-    function testVoice() {
-      if (!soundEnabled) {
-        soundEnabled = true;
-        document.getElementById('btnSound').textContent = '🔊 Звук: ВКЛ';
-      }
-      const who = voiceGender === 'male' ? 'мъжкия глас' : 'женския глас';
-      speakBg(`Това е проба на навигацията с ${who}. След 200 метра завийте надясно.`, true);
-    }
-
-    function speakBg(text, force = false) {
-      if (!soundEnabled || !('speechSynthesis' in window)) return;
-      const now = Date.now();
-      if (!force && text === lastSpokenKey && (now - lastSpokenTime) < 12000) return;
-      lastSpokenKey = text;
-      lastSpokenTime = now;
-
+    function speakWithTts(text) {
+      if (!('speechSynthesis' in window)) return;
       try {
         window.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(text);
@@ -765,6 +764,68 @@
 
         window.speechSynthesis.speak(utter);
       } catch (e) {}
+    }
+
+    function tryPlayAudioClip(clipKey, fallbackText) {
+      const fileName = AUDIO_CLIPS[clipKey];
+      if (!fileName) {
+        speakWithTts(fallbackText);
+        return;
+      }
+
+      const folder = voiceGender === 'male' ? 'male' : 'female';
+      const srcUrl = `./audio/${folder}/${fileName}`;
+
+      try {
+        if (currentAudioObj) {
+          currentAudioObj.pause();
+          currentAudioObj.currentTime = 0;
+        }
+        if ('speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+        }
+
+        const audio = new Audio(srcUrl);
+        currentAudioObj = audio;
+        audio.play().catch(() => {
+          speakWithTts(fallbackText);
+        });
+      } catch (e) {
+        speakWithTts(fallbackText);
+      }
+    }
+
+    function testVoice() {
+      if (!soundEnabled) {
+        soundEnabled = true;
+        document.getElementById('btnSound').textContent = '🔊 Звук: ВКЛ';
+      }
+      const who = voiceGender === 'male' ? 'мъжкия глас' : 'женския глас';
+      speakBg(`Това е проба на навигацията с ${who}. След 200 метра завийте надясно.`, true, 'turn_right');
+    }
+
+    function speakBg(text, force = false, clipKey = null) {
+      if (!soundEnabled) return;
+      const now = Date.now();
+      if (!force && text === lastSpokenKey && (now - lastSpokenTime) < 12000) return;
+      lastSpokenKey = text;
+      lastSpokenTime = now;
+
+      if (clipKey) {
+        tryPlayAudioClip(clipKey, text);
+      } else {
+        speakWithTts(text);
+      }
+    }
+
+    function getClipForStep(step) {
+      const type = step.maneuver?.type || '';
+      const mod = step.maneuver?.modifier || '';
+      if (type === 'arrive') return 'arrive';
+      if (mod.includes('left')) return 'turn_left';
+      if (mod.includes('right')) return 'turn_right';
+      if (type === 'roundabout' || type === 'rotary') return 'roundabout';
+      return 'straight';
     }
 
     function startVoiceSearch() {
@@ -1253,13 +1314,14 @@
           if (dStep <= 220) {
             announcedStepIdx = i;
             const distText = dStep > 40 ? `След ${Math.round(dStep)} метра: ` : '';
-            speakBg(`${distText}${phrase}`);
+            const clip = (!st.name && dStep <= 90) ? getClipForStep(st) : null;
+            speakBg(`${distText}${phrase}`, false, clip);
             break;
           }
         }
 
         if (remMeters < 40) {
-          speakBg('Пристигнахте в крайната точка.', true);
+          speakBg('Пристигнахте в крайната точка.', true, 'arrive');
           clearRoute();
         }
       }
@@ -1305,10 +1367,11 @@
         if (lastAlertCamId !== nearest.id && minDist <= 650) {
           lastAlertCamId = nearest.id;
           if (isPolice) {
-            speakBg('Внимание, полицейски патрул напред.');
+            speakBg('Внимание, полицейски патрул напред.', false, 'police');
           } else {
             const kind = nearest.type === 'section' ? 'зона за средна скорост' : 'камера за скорост';
-            speakBg(`Внимание, ${kind} с ограничение ${nearest.limit} километра в час.`);
+            const clip = nearest.type === 'section' ? 'avg_speed' : 'speed_cam';
+            speakBg(`Внимание, ${kind} с ограничение ${nearest.limit} километра в час.`, false, clip);
           }
         }
 
@@ -1444,7 +1507,8 @@
 
       const km = (route.distance / 1000).toFixed(1);
       const mins = Math.round(route.duration / 60);
-      const firstInstruction = routeSteps.length > 0 ? translateManeuver(routeSteps[0]) : 'Следвайте маршрута';
+      const firstStep = routeSteps.length > 0 ? routeSteps[0] : null;
+      const firstInstruction = firstStep ? translateManeuver(firstStep) : 'Следвайте маршрута';
 
       document.getElementById('routeStats').textContent = `${route.label} • ${km} км • ${mins} мин`;
       document.getElementById('routeManeuver').textContent = firstInstruction;
@@ -1464,7 +1528,8 @@
       });
 
       if (shouldSpeak) {
-        speakBg(`Избран е ${route.spokenLabel}, ${km} километра, около ${mins} минути. ${firstInstruction}.`, true);
+        const firstClip = (firstStep && !firstStep.name) ? getClipForStep(firstStep) : null;
+        speakBg(`Избран е ${route.spokenLabel}, ${km} километра, около ${mins} минути. ${firstInstruction}.`, true, firstClip);
       }
     }
 
@@ -1641,8 +1706,9 @@
     function toggleSound() {
       soundEnabled = !soundEnabled;
       document.getElementById('btnSound').textContent = soundEnabled ? '🔊 Звук: ВКЛ' : '🔇 Звук: ИЗКЛ';
-      if (!soundEnabled && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
+      if (!soundEnabled) {
+        if (currentAudioObj) currentAudioObj.pause();
+        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
       }
     }
 
