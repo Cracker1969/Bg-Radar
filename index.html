@@ -34,6 +34,19 @@
       filter: invert(90%) hue-rotate(180deg) brightness(86%) contrast(108%);
     }
 
+    .brand-watermark {
+      position: absolute;
+      top: 52px;
+      right: 12px;
+      z-index: 998;
+      width: 92px;
+      max-height: 44px;
+      object-fit: contain;
+      opacity: 0.42;
+      pointer-events: none;
+      filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.55));
+    }
+
     .top-bar {
       position: absolute; top: 8px; left: 10px; right: 10px; z-index: 1000;
       display: flex; justify-content: space-between; align-items: center; gap: 6px;
@@ -303,6 +316,8 @@
       <button id="btnSim" class="btn btn-sim" onclick="toggleSim()">🚗 Тест</button>
     </div>
   </div>
+
+  <img src="./logo-watermark.png" alt="M&S BIOCLIMATIC PERGOLAS" class="brand-watermark" onerror="this.style.display='none'" />
 
   <div id="navPanel" class="nav-panel">
     <div class="nav-search-row">
@@ -578,6 +593,60 @@
       if (diff > 180) diff -= 360;
       if (diff < -180) diff += 360;
       return normalizeAngle(a + diff * Math.max(0, Math.min(1, alpha)));
+    }
+
+    function projectPointToSegment(pLat, pLng, aLat, aLng, bLat, bLng) {
+      const toRad = Math.PI / 180;
+      const midLat = ((aLat + bLat) * 0.5) * toRad;
+      const kx = Math.cos(midLat);
+
+      const ax = aLng * kx;
+      const ay = aLat;
+      const bx = bLng * kx;
+      const by = bLat;
+      const px = pLng * kx;
+      const py = pLat;
+
+      const dx = bx - ax;
+      const dy = by - ay;
+      const lenSq = dx * dx + dy * dy;
+
+      let t = 0;
+      if (lenSq > 0) {
+        t = ((px - ax) * dx + (py - ay) * dy) / lenSq;
+        t = Math.max(0, Math.min(1, t));
+      }
+
+      const snapLat = aLat + t * (bLat - aLat);
+      const snapLng = aLng + t * (bLng - aLng);
+      const distMeters = getDistanceMeters(pLat, pLng, snapLat, snapLng);
+
+      return { lat: snapLat, lng: snapLng, distMeters };
+    }
+
+    function getEffectiveCamCoords(cam) {
+      const coords = availableRoutes?.[selectedRouteIdx]?.geometry?.coordinates;
+      if (!Array.isArray(coords) || coords.length < 2) {
+        return { lat: cam.lat, lng: cam.lng, snapped: false };
+      }
+
+      let best = null;
+      for (let i = 0; i < coords.length - 1; i++) {
+        const aLng = coords[i][0];
+        const aLat = coords[i][1];
+        const bLng = coords[i + 1][0];
+        const bLat = coords[i + 1][1];
+        const proj = projectPointToSegment(cam.lat, cam.lng, aLat, aLng, bLat, bLng);
+        if (!best || proj.distMeters < best.distMeters) {
+          best = proj;
+        }
+      }
+
+      if (best && best.distMeters <= 250) {
+        return { lat: best.lat, lng: best.lng, snapped: true };
+      }
+
+      return { lat: cam.lat, lng: cam.lng, snapped: false };
     }
 
     function syncSimControlsOffset() {
@@ -1243,9 +1312,10 @@
           </div>
         `;
 
+        const effPos = getEffectiveCamCoords(cam);
         const popup = new maplibregl.Popup({ offset: 20, closeButton: true }).setHTML(popupHtml);
         const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
-          .setLngLat([cam.lng, cam.lat])
+          .setLngLat([effPos.lng, effPos.lat])
           .setPopup(popup)
           .addTo(map);
 
@@ -1472,11 +1542,12 @@
       const isMovingFast = currentSpeed > 12;
 
       cameras.forEach(cam => {
-        const d = getDistanceMeters(lat, lng, cam.lat, cam.lng);
+        const effCam = getEffectiveCamCoords(cam);
+        const d = getDistanceMeters(lat, lng, effCam.lat, effCam.lng);
         if (d > 700) return;
 
         if (isMovingFast && d > 80) {
-          const bearingToCam = calculateBearing(lat, lng, cam.lat, cam.lng);
+          const bearingToCam = calculateBearing(lat, lng, effCam.lat, effCam.lng);
           if (angleDiff(currentHeading, bearingToCam) > 75) return;
         }
 
@@ -1707,6 +1778,8 @@
         simLastTickTime = Date.now();
       }
 
+      renderCameras();
+
       const km = (route.distance / 1000).toFixed(1);
       const mins = Math.round(route.duration / 60);
       const firstStep = routeSteps.length > 0 ? routeSteps[0] : null;
@@ -1835,6 +1908,7 @@
       document.getElementById('routeAltRow').innerHTML = '';
       document.getElementById('routeInfoBar').classList.remove('visible');
       syncSimControlsOffset();
+      renderCameras();
     }
 
     async function prepareSimRoute(routeKey) {
