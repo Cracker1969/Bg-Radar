@@ -2,7 +2,7 @@
 <html lang="bg">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#0f172a" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -13,25 +13,40 @@
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    body, html { height: 100%; width: 100%; background: #0f172a; color: #f8fafc; overflow: hidden; }
-    #map { height: 100%; width: 100%; z-index: 1; }
+    html, body {
+      width: 100vw;
+      height: 100dvh;
+      min-height: 100%;
+      background: #0f172a;
+      color: #f8fafc;
+      overflow: hidden;
+      position: relative;
+    }
+    #map {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      background: #0f172a;
+    }
     body.night-mode #map canvas {
       filter: invert(90%) hue-rotate(180deg) brightness(86%) contrast(108%);
     }
 
     .top-bar {
-      position: absolute; top: 10px; left: 10px; right: 10px; z-index: 1000;
+      position: absolute; top: 8px; left: 10px; right: 10px; z-index: 1000;
       display: flex; justify-content: space-between; align-items: center; gap: 6px;
       pointer-events: none; flex-wrap: wrap;
     }
     .pill {
       pointer-events: auto; background: rgba(15, 23, 42, 0.92);
       border: 1px solid rgba(148, 163, 184, 0.25); backdrop-filter: blur(8px);
-      padding: 7px 11px; border-radius: 999px; display: flex; align-items: center; gap: 5px;
+      padding: 6px 10px; border-radius: 999px; display: flex; align-items: center; gap: 5px;
       font-size: 12px; font-weight: 700; color: #f8fafc; box-shadow: 0 4px 15px rgba(0,0,0,0.45);
     }
     .btn {
-      pointer-events: auto; border: none; cursor: pointer; padding: 7px 11px; border-radius: 999px;
+      pointer-events: auto; border: none; cursor: pointer; padding: 6px 10px; border-radius: 999px;
       font-weight: 700; font-size: 12px; display: flex; align-items: center; gap: 4px;
       box-shadow: 0 4px 15px rgba(0,0,0,0.45);
     }
@@ -43,7 +58,7 @@
     .btn-sim.active { background: #d97706; color: #fff; }
 
     .nav-panel {
-      position: absolute; top: 56px; left: 10px; right: 10px; z-index: 1002;
+      position: absolute; top: 50px; left: 10px; right: 10px; z-index: 1002;
       background: rgba(15, 23, 42, 0.96); border: 1px solid #34d399;
       border-radius: 16px; padding: 12px; display: none; flex-direction: column; gap: 8px;
       box-shadow: 0 10px 30px rgba(0,0,0,0.65);
@@ -64,7 +79,7 @@
       font-weight: 800; font-size: 13px; cursor: pointer; flex-shrink: 0;
     }
     .nav-results {
-      max-height: 210px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;
+      max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;
     }
     .nav-result-item {
       background: #1e293b; padding: 9px 12px; border-radius: 10px; font-size: 13px;
@@ -73,33 +88,33 @@
     .nav-result-item:active { background: #065f46; }
 
     .route-info-bar {
-      position: absolute; top: 56px; left: 10px; right: 10px; z-index: 1000;
-      background: rgba(6, 78, 59, 0.96); border: 1px solid #34d399;
-      border-radius: 14px; padding: 10px 14px; display: none; flex-direction: column; gap: 8px;
+      position: absolute; top: 50px; left: 10px; right: 10px; z-index: 1000;
+      background: rgba(6, 78, 59, 0.94); border: 1px solid #34d399;
+      border-radius: 14px; padding: 9px 12px; display: none; flex-direction: column; gap: 6px;
       box-shadow: 0 6px 20px rgba(0,0,0,0.5);
     }
     .route-info-bar.visible { display: flex; }
     .route-top-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
-    .route-stats { font-size: 14px; font-weight: 800; color: #ecfdf5; }
+    .route-stats { font-size: 13px; font-weight: 800; color: #ecfdf5; }
     .route-maneuver { font-size: 12px; color: #fde68a; font-weight: 700; margin-top: 2px; }
-    .route-dest { font-size: 11px; color: #a7f3d0; margin-top: 2px; max-width: 230px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .route-dest { font-size: 11px; color: #a7f3d0; margin-top: 2px; max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .route-alt-row { display: flex; gap: 6px; flex-wrap: wrap; }
     .btn-alt {
       background: rgba(15, 23, 42, 0.75); color: #d1fae5; border: 1px solid rgba(167, 243, 208, 0.4);
-      padding: 5px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; cursor: pointer;
+      padding: 4px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; cursor: pointer;
     }
     .btn-alt.active {
       background: #10b981; color: #052e16; border-color: #ecfdf5;
     }
     .btn-clear-route {
-      background: #dc2626; color: #fff; border: none; padding: 7px 12px; border-radius: 999px;
+      background: #dc2626; color: #fff; border: none; padding: 6px 11px; border-radius: 999px;
       font-size: 12px; font-weight: 800; cursor: pointer; flex-shrink: 0;
     }
 
     .avg-speed-bar {
-      position: absolute; top: 152px; left: 10px; right: 10px; z-index: 1001;
+      position: absolute; top: 142px; left: 10px; right: 10px; z-index: 1001;
       background: rgba(76, 29, 149, 0.95); border: 1px solid #c4b5fd;
-      border-radius: 14px; padding: 9px 14px; display: none; align-items: center; justify-content: space-between; gap: 8px;
+      border-radius: 14px; padding: 8px 12px; display: none; align-items: center; justify-content: space-between; gap: 8px;
       box-shadow: 0 6px 20px rgba(0,0,0,0.5);
     }
     .avg-speed-bar.visible { display: flex; }
@@ -112,9 +127,9 @@
     }
 
     .alert-banner {
-      position: absolute; top: 212px; left: 10px; right: 10px; z-index: 1001;
+      position: absolute; top: 196px; left: 10px; right: 10px; z-index: 1001;
       background: linear-gradient(135deg, #991b1b, #dc2626); border: 2px solid #fca5a5;
-      border-radius: 18px; padding: 14px 16px; display: none; align-items: center; justify-content: space-between;
+      border-radius: 18px; padding: 12px 14px; display: none; align-items: center; justify-content: space-between;
       box-shadow: 0 10px 30px rgba(220, 38, 38, 0.55);
     }
     .alert-banner.police-alert {
@@ -123,59 +138,78 @@
     }
     .alert-banner.visible { display: flex; }
     .speed-sign {
-      width: 58px; height: 58px; border-radius: 50%; background: #fff; border: 6px solid #dc2626;
-      color: #0f172a; font-weight: 900; font-size: 21px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+      width: 54px; height: 54px; border-radius: 50%; background: #fff; border: 6px solid #dc2626;
+      color: #0f172a; font-weight: 900; font-size: 20px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
     }
     .alert-banner.police-alert .speed-sign {
-      border-color: #2563eb; font-size: 26px;
+      border-color: #2563eb; font-size: 24px;
     }
-    .alert-info { flex: 1; padding: 0 12px; }
-    .alert-title { font-size: 16px; font-weight: 800; text-transform: uppercase; }
-    .alert-desc { font-size: 13px; color: #fee2e2; margin-top: 2px; }
+    .alert-info { flex: 1; padding: 0 10px; }
+    .alert-title { font-size: 15px; font-weight: 800; text-transform: uppercase; }
+    .alert-desc { font-size: 12px; color: #fee2e2; margin-top: 2px; }
     .alert-banner.police-alert .alert-desc { color: #dbeafe; }
-    .alert-dist { font-size: 24px; font-weight: 900; text-align: right; white-space: nowrap; }
+    .alert-dist { font-size: 22px; font-weight: 900; text-align: right; white-space: nowrap; }
     .alert-dist span { display: block; font-size: 11px; font-weight: 600; color: #fecaca; }
     .alert-banner.police-alert .alert-dist span { color: #bfdbfe; }
 
     .sim-controls {
-      position: absolute; top: 56px; left: 10px; right: 10px; z-index: 999;
+      position: absolute; top: 50px; left: 10px; right: 10px; z-index: 999;
       background: rgba(15, 23, 42, 0.94); border: 1px solid #fbbf24;
-      border-radius: 14px; padding: 10px 12px; display: none; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;
+      border-radius: 14px; padding: 8px 12px; display: none; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;
     }
     .sim-controls.visible { display: flex; }
     .sim-controls select {
-      background: #1e293b; color: #fff; border: 1px solid #475569; padding: 6px 10px; border-radius: 8px; font-size: 13px; flex: 1;
+      background: #1e293b; color: #fff; border: 1px solid #475569; padding: 6px 10px; border-radius: 8px; font-size: 12px; flex: 1;
     }
     .sim-btn-small {
-      background: #334155; color: #fff; border: none; padding: 6px 12px; border-radius: 8px; font-weight: 700; cursor: pointer;
+      background: #334155; color: #fff; border: none; padding: 6px 10px; border-radius: 8px; font-weight: 700; cursor: pointer;
     }
 
     .bottom-bar {
-      position: absolute; bottom: 16px; left: 12px; right: 12px; z-index: 1000;
-      display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; pointer-events: none;
+      position: absolute; bottom: 12px; left: 12px; right: 12px; z-index: 1000;
+      display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; pointer-events: none;
     }
     .speedometer {
-      pointer-events: auto; width: 92px; height: 92px; border-radius: 50%;
+      pointer-events: auto; width: 86px; height: 86px; border-radius: 50%;
       background: rgba(15, 23, 42, 0.95); border: 3px solid #38bdf8;
       display: flex; flex-direction: column; align-items: center; justify-content: center; box-shadow: 0 6px 24px rgba(0,0,0,0.6);
+      flex-shrink: 0;
     }
     .speedometer.overspeed { border-color: #ef4444; background: rgba(127, 29, 29, 0.95); }
-    .speed-val { font-size: 30px; font-weight: 900; line-height: 1; }
-    .speed-unit { font-size: 11px; color: #94a3b8; margin-top: 3px; font-weight: 700; }
+    .speed-val { font-size: 28px; font-weight: 900; line-height: 1; }
+    .speed-unit { font-size: 10px; color: #94a3b8; margin-top: 3px; font-weight: 700; }
 
-    .right-actions { pointer-events: auto; display: flex; flex-direction: column; gap: 7px; align-items: flex-end; }
-    .mini-row { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+    .right-actions { pointer-events: auto; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+    .mini-row { display: flex; gap: 5px; flex-wrap: wrap; justify-content: flex-end; }
     .btn-small-pill {
       background: rgba(15, 23, 42, 0.92); color: #f8fafc; border: 1px solid #475569;
-      padding: 7px 11px; border-radius: 999px; font-size: 12px; font-weight: 700; cursor: pointer;
+      padding: 6px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; cursor: pointer;
     }
     .btn-3d { color: #a78bfa; border-color: #a78bfa; }
     .btn-3d.active { background: #5b21b6; color: #fff; border-color: #c4b5fd; }
     .btn-recenter { color: #38bdf8; border-color: #38bdf8; }
     .btn-recenter.following { background: #0369a1; color: #fff; }
     .btn-add {
-      background: #ef4444; color: #fff; border: none; padding: 13px 18px; border-radius: 999px;
-      font-size: 14px; font-weight: 800; box-shadow: 0 6px 20px rgba(239, 68, 68, 0.5); cursor: pointer;
+      background: #ef4444; color: #fff; border: none; padding: 10px 16px; border-radius: 999px;
+      font-size: 13px; font-weight: 800; box-shadow: 0 6px 20px rgba(239, 68, 68, 0.5); cursor: pointer;
+    }
+
+    @media (orientation: landscape) and (max-height: 520px) {
+      .route-info-bar {
+        top: 44px;
+        padding: 6px 10px;
+        gap: 4px;
+      }
+      .route-dest { display: none; }
+      .btn-alt { padding: 3px 8px; font-size: 10px; }
+      .speedometer {
+        width: 68px;
+        height: 68px;
+      }
+      .speed-val { font-size: 22px; }
+      .btn-small-pill { padding: 5px 8px; font-size: 10px; }
+      .btn-add { padding: 8px 13px; font-size: 12px; }
+      .bottom-bar { bottom: 8px; left: 10px; right: 10px; }
     }
 
     .modal-backdrop {
@@ -372,7 +406,6 @@
     const FIREBASE_DB_URL = 'https://bg-radar-default-rtdb.europe-west1.firebasedatabase.app';
     const POLICE_TTL_MS = 2 * 60 * 60 * 1000;
 
-    // Препоръчителни локални аудио файлове в ./audio/female/<clip>.mp3 и ./audio/male/<clip>.mp3
     const AUDIO_CLIPS = {
       turn_left: 'turn_left.mp3',
       turn_right: 'turn_right.mp3',
@@ -516,6 +549,25 @@
         [42.6350, 23.3850], [42.6450, 23.4050]
       ]
     };
+
+    function syncViewportHeight() {
+      document.documentElement.style.height = `${window.innerHeight}px`;
+      document.body.style.height = `${window.innerHeight}px`;
+      if (map) {
+        setTimeout(() => {
+          try {
+            map.resize();
+            if (followMode) {
+              map.jumpTo({
+                center: [currentPos.lng, currentPos.lat],
+                bearing: is3D ? currentHeading : 0,
+                pitch: is3D ? 58 : 0
+              });
+            }
+          } catch (e) {}
+        }, 80);
+      }
+    }
 
     function saveCamsStorage() {
       localStorage.setItem('bg_radar_cams_v9', JSON.stringify(cameras));
@@ -925,6 +977,7 @@
     }
 
     function initMap() {
+      syncViewportHeight();
       updateVoiceGenderButton();
       if ('speechSynthesis' in window && typeof window.speechSynthesis.getVoices === 'function') {
         window.speechSynthesis.getVoices();
@@ -932,6 +985,9 @@
           window.speechSynthesis.getVoices();
         };
       }
+
+      window.addEventListener('resize', syncViewportHeight);
+      window.addEventListener('orientationchange', syncViewportHeight);
 
       map = new maplibregl.Map({
         container: 'map',
@@ -971,6 +1027,7 @@
             paint: { 'line-color': '#38bdf8', 'line-width': 7, 'line-opacity': 0.95 }
           });
         }
+        syncViewportHeight();
       });
 
       carMarker = new maplibregl.Marker({
@@ -992,6 +1049,7 @@
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
+        syncViewportHeight();
         requestWakeLock();
         if (gpsWatchId !== null && navigator.geolocation) {
           navigator.geolocation.getCurrentPosition(
@@ -1320,7 +1378,7 @@
           }
         }
 
-        if (remMeters < 40) {
+        if (remMeters < 45) {
           speakBg('Пристигнахте в крайната точка.', true, 'arrive');
           clearRoute();
         }
