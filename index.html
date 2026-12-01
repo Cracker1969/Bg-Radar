@@ -157,9 +157,12 @@
       background: rgba(15, 23, 42, 0.94); border: 1px solid #fbbf24;
       border-radius: 14px; padding: 8px 12px; display: none; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;
     }
+    .sim-controls.has-route {
+      top: 124px;
+    }
     .sim-controls.visible { display: flex; }
     .sim-controls select {
-      background: #1e293b; color: #fff; border: 1px solid #475569; padding: 6px 10px; border-radius: 8px; font-size: 12px; flex: 1;
+      background: #1e293b; color: #fff; border: 1px solid #475569; padding: 6px 10px; border-radius: 8px; font-size: 12px; flex: 1; min-width: 160px;
     }
     .sim-btn-small {
       background: #334155; color: #fff; border: none; padding: 6px 10px; border-radius: 8px; font-weight: 700; cursor: pointer;
@@ -212,6 +215,12 @@
       .route-dest,
       .route-alt-row {
         display: none;
+      }
+      .sim-controls.has-route {
+        top: 86px;
+        left: 72px;
+        right: 72px;
+        padding: 4px 8px;
       }
       .route-stats { font-size: 12px; }
       .route-maneuver { font-size: 11px; margin-top: 1px; }
@@ -531,7 +540,10 @@
     let gpsWatchId = null;
     let simInterval = null;
     let simSpeed = 95;
-    let simIndex = 0;
+    let simTrack = [];
+    let simDistanceAlongTrack = 0;
+    let simLastTickTime = 0;
+    let simBuilding = false;
     let soundEnabled = true;
     let voiceGender = localStorage.getItem('bg_radar_voice_gender') || 'female';
     let currentAudioObj = null;
@@ -549,21 +561,17 @@
     let avgSection = null;
     let lastAvgWarnTime = 0;
 
-    const routes = {
-      pomorie: [
-        [42.5380, 27.4950], [42.5430, 27.5070], [42.5485, 27.5190],
-        [42.5560, 27.5420], [42.5650, 27.5780], [42.5762, 27.6145],
-        [42.6050, 27.6480], [42.6350, 27.6790], [42.6520, 27.6980]
-      ],
-      trakia: [
-        [42.6550, 23.4100], [42.6480, 23.4350], [42.6200, 23.5100],
-        [42.5500, 23.8500], [42.4410, 24.3120], [42.2480, 24.7560]
-      ],
-      sofia: [
-        [42.6210, 23.3300], [42.6250, 23.3480], [42.6285, 23.3610],
-        [42.6350, 23.3850], [42.6450, 23.4050]
-      ]
+    const demoRouteEndpoints = {
+      pomorie: { start: [42.5122, 27.4320], end: [42.6520, 27.6980] },
+      trakia: { start: [42.6480, 23.4350], end: [42.2480, 24.7560] },
+      sofia: { start: [42.6285, 23.3610], end: [42.6390, 23.4620] }
     };
+
+    function syncSimControlsOffset() {
+      const simEl = document.getElementById('simControls');
+      if (!simEl) return;
+      simEl.classList.toggle('has-route', !!activeDest);
+    }
 
     function isFullscreenActive() {
       return !!(document.fullscreenElement || document.webkitFullscreenElement);
@@ -603,6 +611,7 @@
       document.documentElement.style.height = `${h}px`;
       document.body.style.height = `${h}px`;
       updateFullscreenButton();
+      syncSimControlsOffset();
       if (tapPopup) {
         tapPopup.remove();
         tapPopup = null;
@@ -1359,18 +1368,20 @@
       }
     }
 
-    function updatePosition(lat, lng, speedKmh, gpsHeading = null) {
+    function updatePosition(lat, lng, speedKmh, gpsHeading = null, forcedHeading = null) {
       const now = Date.now();
       let moved = 0;
 
       if (prevPos) {
         moved = getDistanceMeters(prevPos.lat, prevPos.lng, lat, lng);
-        if (moved > 3) {
+        if (moved > 1.5) {
           currentHeading = calculateBearing(prevPos.lat, prevPos.lng, lat, lng);
         }
       }
 
-      if (typeof gpsHeading === 'number' && !isNaN(gpsHeading) && moved > 3) {
+      if (typeof forcedHeading === 'number' && !isNaN(forcedHeading)) {
+        currentHeading = forcedHeading;
+      } else if (typeof gpsHeading === 'number' && !isNaN(gpsHeading) && moved > 3) {
         currentHeading = gpsHeading;
       }
 
@@ -1598,6 +1609,60 @@
       }
     }
 
+    function buildSimTrackFromCoords(coords) {
+      if (!Array.isArray(coords) || coords.length < 2) return [];
+      const points = [];
+      let totalDist = 0;
+
+      for (let i = 0; i < coords.length; i++) {
+        const lng = coords[i][0];
+        const lat = coords[i][1];
+        if (i > 0) {
+          const prev = points[i - 1];
+          const segDist = getDistanceMeters(prev.lat, prev.lng, lat, lng);
+          if (segDist < 0.2) continue;
+          totalDist += segDist;
+        }
+        points.push({ lat, lng, dist: totalDist, bearing: 0 });
+      }
+
+      for (let i = 0; i < points.length; i++) {
+        const next = points[Math.min(i + 1, points.length - 1)];
+        const curr = points[i];
+        if (i < points.length - 1) {
+          curr.bearing = calculateBearing(curr.lat, curr.lng, next.lat, next.lng);
+        } else if (i > 0) {
+          curr.bearing = points[i - 1].bearing;
+        }
+      }
+
+      return points;
+    }
+
+    function sampleTrackAtDistance(track, targetDist) {
+      if (!track || track.length === 0) return null;
+      const maxDist = track[track.length - 1].dist;
+      const d = Math.max(0, Math.min(targetDist, maxDist));
+
+      for (let i = 0; i < track.length - 1; i++) {
+        const a = track[i];
+        const b = track[i + 1];
+        if (d >= a.dist && d <= b.dist) {
+          const span = Math.max(0.01, b.dist - a.dist);
+          const t = (d - a.dist) / span;
+          return {
+            lat: a.lat + (b.lat - a.lat) * t,
+            lng: a.lng + (b.lng - a.lng) * t,
+            bearing: calculateBearing(a.lat, a.lng, b.lat, b.lng),
+            finished: d >= maxDist - 1
+          };
+        }
+      }
+
+      const last = track[track.length - 1];
+      return { lat: last.lat, lng: last.lng, bearing: last.bearing, finished: true };
+    }
+
     function applySelectedRoute(idx, shouldSpeak = false) {
       const route = availableRoutes[idx];
       if (!route || !activeDest) return;
@@ -1618,7 +1683,14 @@
         });
       }
 
-      setRouteGeoJson(route.geometry, route.tagType === 'shortest' ? '#fbbf24' : '#38bdf8');
+      const lineColor = route.tagType === 'shortest' ? '#fbbf24' : '#38bdf8';
+      setRouteGeoJson(route.geometry, lineColor);
+
+      if (route.geometry && Array.isArray(route.geometry.coordinates)) {
+        simTrack = buildSimTrackFromCoords(route.geometry.coordinates);
+        simDistanceAlongTrack = 0;
+        simLastTickTime = Date.now();
+      }
 
       const km = (route.distance / 1000).toFixed(1);
       const mins = Math.round(route.duration / 60);
@@ -1629,6 +1701,7 @@
       document.getElementById('routeManeuver').textContent = firstInstruction;
       document.getElementById('routeDest').textContent = activeDest.name;
       document.getElementById('routeInfoBar').classList.add('visible');
+      syncSimControlsOffset();
 
       const altRow = document.getElementById('routeAltRow');
       altRow.innerHTML = '';
@@ -1648,7 +1721,10 @@
       }
     }
 
-    async function startNavigation(destLat, destLng, destName) {
+    async function startNavigation(destLat, destLng, destName, options = {}) {
+      const keepSimRunning = !!options.keepSimRunning;
+      const autoFitBounds = options.autoFitBounds !== false;
+
       document.getElementById('navPanel').classList.remove('visible');
       document.getElementById('btnNav').classList.remove('active');
       if (tapPopup) {
@@ -1710,17 +1786,21 @@
           .setPopup(destPopup)
           .addTo(map);
         activeDest = { lat: destLat, lng: destLng, name: destName };
+        syncSimControlsOffset();
 
         applySelectedRoute(fastestIdx, true);
 
         const coords = rawRoutes[fastestIdx].geometry.coordinates;
-        if (coords && coords.length > 1) {
+        if (autoFitBounds && !keepSimRunning && coords && coords.length > 1) {
           setFollowMode(false);
           const bounds = coords.reduce((b, c) => b.extend(c), new maplibregl.LngLatBounds(coords[0], coords[0]));
           map.fitBounds(bounds, { padding: 70, pitch: 0, duration: 700 });
           setTimeout(() => {
             recenterMap();
           }, 2200);
+        } else {
+          setFollowMode(true);
+          recenterMap();
         }
       } catch (e) {
         alert('Грешка при зареждане на маршрута.');
@@ -1735,9 +1815,135 @@
       selectedRouteIdx = 0;
       routeSteps = [];
       announcedStepIdx = -1;
+      simTrack = [];
+      simDistanceAlongTrack = 0;
       document.getElementById('routeAltRow').innerHTML = '';
       document.getElementById('routeInfoBar').classList.remove('visible');
+      syncSimControlsOffset();
     }
+
+    async function prepareSimRoute(routeKey) {
+      if (activeDest && simTrack.length > 1) {
+        simDistanceAlongTrack = 0;
+        simLastTickTime = Date.now();
+        return true;
+      }
+
+      const preset = demoRouteEndpoints[routeKey] || demoRouteEndpoints.pomorie;
+      const [startLat, startLng] = preset.start;
+      const [endLat, endLng] = preset.end;
+      const label = document.getElementById('routeSelect')?.selectedOptions?.[0]?.text || 'Тестов маршрут';
+
+      simBuilding = true;
+      prevPos = null;
+      prevPosTime = 0;
+      currentPos = { lat: startLat, lng: startLng };
+      if (carMarker) carMarker.setLngLat([startLng, startLat]);
+
+      try {
+        const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${startLng},${startLat};${endLng},${endLat}?overview=full&geometries=geojson&steps=true&alternatives=true`;
+        const res = await fetch(osrmUrl);
+        const data = await res.json();
+        if (data.routes && data.routes.length > 0) {
+          const rawRoutes = data.routes.slice(0, 3);
+          availableRoutes = rawRoutes.map((r, i) => ({
+            ...r,
+            tagType: i === 0 ? 'fastest' : 'alt',
+            label: i === 0 ? '⚡ Тестов маршрут' : `🔀 Вариант ${i + 1}`,
+            shortLabel: i === 0 ? '⚡ Основен' : `🔀 Вариант ${i + 1}`,
+            spokenLabel: 'тестовият маршрут'
+          }));
+          if (destMarker) destMarker.remove();
+          destMarker = new maplibregl.Marker({ color: '#10b981' })
+            .setLngLat([endLng, endLat])
+            .addTo(map);
+          activeDest = { lat: endLat, lng: endLng, name: label };
+          syncSimControlsOffset();
+          applySelectedRoute(0, false);
+          simBuilding = false;
+          return true;
+        }
+      } catch (e) {}
+
+      simBuilding = false;
+      return false;
+    }
+
+    function stopSimLoopOnly() {
+      if (simInterval) {
+        clearInterval(simInterval);
+        simInterval = null;
+      }
+      simBuilding = false;
+      document.getElementById('btnSim').classList.remove('active');
+      document.getElementById('simControls').classList.remove('visible');
+    }
+
+    async function toggleSim() {
+      const btn = document.getElementById('btnSim');
+      const panel = document.getElementById('simControls');
+
+      if (simInterval) {
+        stopSimLoopOnly();
+        updatePosition(currentPos.lat, currentPos.lng, 0);
+        return;
+      }
+
+      if (gpsWatchId !== null) {
+        navigator.geolocation.clearWatch(gpsWatchId);
+        gpsWatchId = null;
+        document.getElementById('btnGps').classList.remove('active');
+        document.getElementById('btnGps').textContent = '📍 GPS';
+      }
+
+      setFollowMode(true);
+      btn.classList.add('active');
+      panel.classList.add('visible');
+      syncSimControlsOffset();
+
+      const routeKey = document.getElementById('routeSelect').value;
+      await prepareSimRoute(routeKey);
+
+      simLastTickTime = Date.now();
+      simInterval = setInterval(() => {
+        if (simBuilding) return;
+        const now = Date.now();
+        const dtSec = Math.min(1.0, Math.max(0.05, (now - simLastTickTime) / 1000));
+        simLastTickTime = now;
+
+        if (simTrack && simTrack.length > 1) {
+          const speedMps = (simSpeed * 1000) / 3600;
+          simDistanceAlongTrack += speedMps * dtSec;
+          const sampled = sampleTrackAtDistance(simTrack, simDistanceAlongTrack);
+          if (sampled) {
+            updatePosition(sampled.lat, sampled.lng, simSpeed, sampled.bearing, sampled.bearing);
+            if (sampled.finished) {
+              speakBg('Пристигнахте в крайната точка.', true, 'arrive');
+              stopSimLoopOnly();
+              clearRoute();
+            }
+            return;
+          }
+        }
+
+        updatePosition(currentPos.lat, currentPos.lng, simSpeed, currentHeading, currentHeading);
+      }, 150);
+    }
+
+    async function changeRoute() {
+      simDistanceAlongTrack = 0;
+      simTrack = [];
+      if (activeDest) {
+        clearRoute();
+      }
+      if (simInterval) {
+        const routeKey = document.getElementById('routeSelect').value;
+        await prepareSimRoute(routeKey);
+        simLastTickTime = Date.now();
+      }
+    }
+
+    function adjustSimSpeed(delta) { simSpeed = Math.max(20, Math.min(200, simSpeed + delta)); }
 
     function toggleGps(silentAutoStart = false) {
       const btn = document.getElementById('btnGps');
@@ -1749,7 +1955,7 @@
         return;
       }
 
-      if (simInterval) toggleSim();
+      if (simInterval) stopSimLoopOnly();
 
       if (!navigator.geolocation) {
         if (!silentAutoStart) alert('Устройството не поддържа GPS.');
@@ -1779,44 +1985,6 @@
         { enableHighAccuracy: true, maximumAge: 500, timeout: 10000 }
       );
     }
-
-    function toggleSim() {
-      const btn = document.getElementById('btnSim');
-      const panel = document.getElementById('simControls');
-
-      if (simInterval) {
-        clearInterval(simInterval);
-        simInterval = null;
-        btn.classList.remove('active');
-        panel.classList.remove('visible');
-        updatePosition(currentPos.lat, currentPos.lng, 0);
-        return;
-      }
-
-      if (gpsWatchId !== null) toggleGps();
-
-      setFollowMode(true);
-      btn.classList.add('active');
-      panel.classList.add('visible');
-      simIndex = 0;
-
-      simInterval = setInterval(() => {
-        const routeKey = document.getElementById('routeSelect').value;
-        const pts = routes[routeKey];
-        const p1 = pts[simIndex % pts.length];
-        const p2 = pts[(simIndex + 1) % pts.length];
-
-        const step = (Date.now() % 4000) / 4000;
-        const lat = p1[0] + (p2[0] - p1[0]) * step;
-        const lng = p1[1] + (p2[1] - p1[1]) * step;
-
-        if (step > 0.92) simIndex++;
-        updatePosition(lat, lng, simSpeed);
-      }, 400);
-    }
-
-    function changeRoute() { simIndex = 0; }
-    function adjustSimSpeed(delta) { simSpeed = Math.max(20, Math.min(200, simSpeed + delta)); }
 
     function toggleSound() {
       soundEnabled = !soundEnabled;
