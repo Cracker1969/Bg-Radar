@@ -58,6 +58,10 @@
       padding: 6px 10px; border-radius: 999px; display: flex; align-items: center; gap: 5px;
       font-size: 12px; font-weight: 700; color: #f8fafc; box-shadow: 0 4px 15px rgba(0,0,0,0.45);
     }
+    .btn-osm-refresh {
+      background: #1e293b; color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.5);
+      border-radius: 999px; padding: 2px 7px; font-size: 10px; font-weight: 800; cursor: pointer;
+    }
     .btn {
       pointer-events: auto; border: none; cursor: pointer; padding: 6px 10px; border-radius: 999px;
       font-weight: 700; font-size: 12px; display: flex; align-items: center; gap: 4px;
@@ -413,7 +417,12 @@
 <body>
 
   <div class="top-bar">
-    <div class="pill">📡 BG Radar 3D <span id="camCount" style="color:#38bdf8;"></span> <span id="liveStatus" style="font-size:10px; color:#34d399;"></span> <span id="osmStatus" style="font-size:10px; color:#94a3b8;"></span></div>
+    <div class="pill">
+      📡 BG Radar 3D <span id="camCount" style="color:#38bdf8;"></span>
+      <span id="liveStatus" style="font-size:10px; color:#34d399;"></span>
+      <span id="osmStatus" style="font-size:10px; color:#94a3b8;"></span>
+      <button type="button" class="btn-osm-refresh" onclick="forceRefreshOsmCameras()" title="Обнови OSM камерите">🔄 OSM</button>
+    </div>
     <div style="display:flex; gap:5px;">
       <button id="btnNav" class="btn btn-nav" onclick="toggleNavPanel()">🧭 Накъде?</button>
       <button id="btnGps" class="btn btn-gps" onclick="toggleGps()">📍 GPS</button>
@@ -494,7 +503,7 @@
         <button id="btnShareLoc" class="btn-small-pill" onclick="toggleFriendShare()">👥 Приятели: ИЗКЛ</button>
         <button id="btnFullscreen" class="btn-small-pill btn-fullscreen" onclick="toggleFullscreen()">⛶ Цял екран</button>
         <button id="btn3D" class="btn-small-pill btn-3d active" onclick="toggle3D()">🧊 3D</button>
-        <button id="btnTheme" class="btn-small-pill" onclick="toggleNightMode()">🌙 Нощ</button>
+        <button id="btnTheme" class="btn-small-pill" onclick="cycleThemeMode()">🌓 Режим: Авто</button>
         <button id="btnRecenter" class="btn-small-pill btn-recenter following" onclick="recenterMap()">🎯 Следи</button>
       </div>
       <div class="mini-row">
@@ -560,8 +569,10 @@
       });
     }
 
-    const STORAGE_CAMS_KEY = 'bg_radar_cams_v15';
+    const STORAGE_CAMS_KEY = 'bg_radar_cams_v17';
     const STORAGE_SECTIONS_KEY = 'bg_radar_sections_v1';
+    const STORAGE_OSM_KEY = 'bg_radar_osm_cams_v3';
+    const STORAGE_THEME_MODE_KEY = 'bg_radar_theme_mode_v1';
     const FIREBASE_DB_URL = 'https://bg-radar-default-rtdb.europe-west1.firebasedatabase.app';
     const TEMPORARY_SIGNAL_TYPES = new Set(['police', 'hazard', 'traffic']);
     const TEMP_SIGNAL_TTL_MS = 2 * 60 * 60 * 1000;
@@ -660,7 +671,9 @@
       { id: 75, lat: 43.2320, lng: 27.8760, type: 'fixed', limit: 50, desc: 'Варна – бул. „Владислав Варненчик“, при Младост', votes: 37 },
       { id: 76, lat: 42.1520, lng: 24.7580, type: 'fixed', limit: 50, desc: 'Пловдив – бул. „Цар Борис III Обединител“', votes: 34 },
       { id: 77, lat: 42.1280, lng: 24.7320, type: 'fixed', limit: 50, desc: 'Пловдив – бул. „Александър Стамболийски“, Кючук Париж', votes: 31 },
-      { id: 78, lat: 42.4290, lng: 25.6380, type: 'fixed', limit: 50, desc: 'Стара Загора – бул. „Патриарх Евтимий“ / Славянски', votes: 29 }
+      { id: 78, lat: 42.4290, lng: 25.6380, type: 'fixed', limit: 50, desc: 'Стара Загора – бул. „Патриарх Евтимий“ / Славянски', votes: 29 },
+      { id: 79, lat: 42.5675, lng: 27.3925, type: 'fixed', limit: 60, desc: 'Ветрен (Бургас) – път I-6, при кв. Ветрен', votes: 30 },
+      { id: 80, lat: 42.5365, lng: 27.4285, type: 'fixed', limit: 60, desc: 'Бургас – бул. „Стефан Стамболов“ (път I-6), при Джъмбо', votes: 35 }
     ];
 
     let cameras = pruneExpiredSignals(JSON.parse(localStorage.getItem(STORAGE_CAMS_KEY)) || defaultCameras);
@@ -684,6 +697,7 @@
     let soundEnabled = true;
     let voiceGender = localStorage.getItem('bg_radar_voice_gender') || 'female';
     let currentAudioObj = null;
+    let themeMode = localStorage.getItem(STORAGE_THEME_MODE_KEY) || 'auto'; // 'auto' | 'day' | 'night'
     let nightMode = false;
     let lastBeepTime = 0;
     let lastSpokenKey = '';
@@ -704,6 +718,7 @@
     let lastAvgWarnTime = 0;
     const completedSectionsMap = new Map();
     let onlineUsersCount = 1;
+    let wakeLockSentinel = null;
 
     let shareLocEnabled = localStorage.getItem('bg_radar_share_enabled') === '1';
     let shareRoomCode = localStorage.getItem('bg_radar_share_room') || '';
@@ -717,6 +732,102 @@
       trakia: { start: [42.6480, 23.4350], end: [42.2480, 24.7560] },
       sofia: { start: [42.6285, 23.3610], end: [42.6390, 23.4620] }
     };
+
+    function shouldBeNightNow() {
+      if (themeMode === 'night') return true;
+      if (themeMode === 'day') return false;
+      const h = new Date().getHours();
+      return h >= 19 || h < 6;
+    }
+
+    function applyThemeMode(force = false) {
+      const nextNight = shouldBeNightNow();
+      if (!force && nextNight === nightMode) return;
+      nightMode = nextNight;
+      document.body.classList.toggle('night-mode', nightMode);
+      const btn = document.getElementById('btnTheme');
+      if (btn) {
+        if (themeMode === 'auto') {
+          btn.textContent = nightMode ? '🌓 Авто: Нощ' : '🌓 Авто: Ден';
+        } else {
+          btn.textContent = nightMode ? '🌙 Нощ' : '☀️ Ден';
+        }
+      }
+    }
+
+    function cycleThemeMode() {
+      if (themeMode === 'auto') themeMode = 'night';
+      else if (themeMode === 'night') themeMode = 'day';
+      else themeMode = 'auto';
+      localStorage.setItem(STORAGE_THEME_MODE_KEY, themeMode);
+      applyThemeMode(true);
+    }
+
+    function getDynamicAlertRangeMeters(speedKmh) {
+      const s = Math.max(0, Number(speedKmh) || 0);
+      if (s >= 115) return 1150;
+      if (s >= 85) return 900;
+      if (s >= 55) return 650;
+      return 420;
+    }
+
+    function buildTrafficSegmentsGeoJson(routeObj) {
+      const coords = routeObj?.geometry?.coordinates;
+      if (!Array.isArray(coords) || coords.length < 2) {
+        return { type: 'FeatureCollection', features: [] };
+      }
+
+      const totalDist = Math.max(1, Number(routeObj.distance) || 1);
+      const totalDur = Math.max(1, Number(routeObj.duration) || 1);
+      const avgRouteKmh = (totalDist / totalDur) * 3.6;
+
+      const legs = Array.isArray(routeObj.legs) ? routeObj.legs : [];
+      const steps = legs[0]?.steps || [];
+      const features = [];
+
+      if (steps.length > 0) {
+        for (const st of steps) {
+          const lineCoords = st.geometry?.coordinates;
+          if (!Array.isArray(lineCoords) || lineCoords.length < 2) continue;
+          const stDist = Math.max(1, Number(st.distance) || 1);
+          const stDur = Math.max(0.5, Number(st.duration) || 0.5);
+          const segKmh = (stDist / stDur) * 3.6;
+
+          let flow = 'fast';
+          if (segKmh < 22 || (stDist > 120 && segKmh < avgRouteKmh * 0.42)) {
+            flow = 'heavy';
+          } else if (segKmh < 45 || (stDist > 120 && segKmh < avgRouteKmh * 0.72)) {
+            flow = 'moderate';
+          }
+
+          features.push({
+            type: 'Feature',
+            properties: { flow },
+            geometry: {
+              type: 'LineString',
+              coordinates: lineCoords
+            }
+          });
+        }
+      }
+
+      if (features.length === 0) {
+        features.push({
+          type: 'Feature',
+          properties: { flow: avgRouteKmh < 35 ? 'moderate' : 'fast' },
+          geometry: { type: 'LineString', coordinates: coords }
+        });
+      }
+
+      return { type: 'FeatureCollection', features };
+    }
+
+    function setTrafficOverlayGeoJson(featureCollection) {
+      const src = map?.getSource('traffic-src');
+      if (src) {
+        src.setData(featureCollection || { type: 'FeatureCollection', features: [] });
+      }
+    }
 
     function sanitizeRoomKey(raw) {
       return String(raw || '')
@@ -1231,20 +1342,28 @@
       return (val >= 20 && val <= 160) ? val : 90;
     }
 
-    async function loadBulgariaOsmCameras() {
+    async function forceRefreshOsmCameras() {
+      localStorage.removeItem(STORAGE_OSM_KEY);
+      localStorage.removeItem('bg_radar_osm_cams_v2');
+      await loadBulgariaOsmCameras(true);
+    }
+
+    async function loadBulgariaOsmCameras(force = false) {
       const statusEl = document.getElementById('osmStatus');
-      const cachedRaw = localStorage.getItem('bg_radar_osm_cams_v2');
-      if (cachedRaw) {
-        try {
-          const cached = JSON.parse(cachedRaw);
-          if (Array.isArray(cached.items) && cached.items.length > 0) {
-            mergeOsmCameras(cached.items);
-            if (statusEl) statusEl.textContent = `• OSM (${cached.items.length})`;
-            if (Date.now() - (cached.ts || 0) < 24 * 60 * 60 * 1000) {
-              return;
+      if (!force) {
+        const cachedRaw = localStorage.getItem(STORAGE_OSM_KEY) || localStorage.getItem('bg_radar_osm_cams_v2');
+        if (cachedRaw) {
+          try {
+            const cached = JSON.parse(cachedRaw);
+            if (Array.isArray(cached.items) && cached.items.length > 0) {
+              mergeOsmCameras(cached.items);
+              if (statusEl) statusEl.textContent = `• OSM (${cached.items.length})`;
+              if (Date.now() - (cached.ts || 0) < 12 * 60 * 60 * 1000) {
+                return;
+              }
             }
-          }
-        } catch (e) {}
+          } catch (e) {}
+        }
       }
 
       if (statusEl) statusEl.textContent = '• зарежда OSM...';
@@ -1256,6 +1375,8 @@
           node["highway"="speed_camera"](area.bg);
           way["highway"="speed_camera"](area.bg);
           node["enforcement"="maxspeed"](area.bg);
+          node["enforcement"="average_speed"](area.bg);
+          node["man_made"="surveillance"]["surveillance:type"="camera"]["maxspeed"](area.bg);
         );
         out center tags;
       `;
@@ -1297,7 +1418,7 @@
           }
 
           if (parsed.length > 0) {
-            localStorage.setItem('bg_radar_osm_cams_v2', JSON.stringify({ ts: Date.now(), items: parsed }));
+            localStorage.setItem(STORAGE_OSM_KEY, JSON.stringify({ ts: Date.now(), items: parsed }));
             mergeOsmCameras(parsed);
             if (statusEl) statusEl.textContent = `• OSM (${parsed.length})`;
             return;
@@ -1372,10 +1493,10 @@
         if (chosenVoice) utter.voice = chosenVoice;
 
         if (voiceGender === 'male') {
-          utter.rate = 0.96;
+          utter.rate = 0.98;
           utter.pitch = 0.84;
         } else {
-          utter.rate = 0.98;
+          utter.rate = 1.0;
           utter.pitch = 1.14;
         }
 
@@ -1418,7 +1539,7 @@
         document.getElementById('btnSound').textContent = '🔊 Звук: ВКЛ';
       }
       const who = voiceGender === 'male' ? 'мъжкия глас' : 'женския глас';
-      speakBg(`Това е проба на навигацията с ${who}. След 200 метра влезте в кръговото движение.`, true, 'roundabout');
+      speakBg(`Проба на ${who}. След 200 метра в кръговото.`, true, 'roundabout');
     }
 
     function speakBg(text, force = false, clipKey = null) {
@@ -1489,21 +1610,21 @@
       if (type === 'arrive') return 'Приближаване към крайната точка';
       if (type === 'roundabout' || type === 'rotary') {
         return exitNum
-          ? `Влезте в кръговото движение, изход ${exitNum}${road}`
-          : `Влезте в кръговото движение${road}`;
+          ? `Кръгово, изход ${exitNum}${road}`
+          : `Влезте в кръговото${road}`;
       }
       if (type === 'exit roundabout' || type === 'exit rotary') {
         return exitNum
-          ? `Излезте от кръговото движение на изход ${exitNum}${road}`
-          : `Излезте от кръговото движение${road}`;
+          ? `Изход ${exitNum} от кръговото${road}`
+          : `Излезте от кръговото${road}`;
       }
-      if (mod.includes('sharp left')) return `Завийте рязко наляво${road}`;
-      if (mod.includes('left')) return `Завийте наляво${road}`;
-      if (mod.includes('slight left')) return `Дръжте леко вляво${road}`;
-      if (mod.includes('sharp right')) return `Завийте рязко надясно${road}`;
-      if (mod.includes('right')) return `Завийте надясно${road}`;
-      if (mod.includes('slight right')) return `Дръжте леко надясно${road}`;
-      return `Продължете направо${road}`;
+      if (mod.includes('sharp left')) return `Рязко наляво${road}`;
+      if (mod.includes('left')) return `Наляво${road}`;
+      if (mod.includes('slight left')) return `Леко вляво${road}`;
+      if (mod.includes('sharp right')) return `Рязко надясно${road}`;
+      if (mod.includes('right')) return `Надясно${road}`;
+      if (mod.includes('slight right')) return `Леко надясно${road}`;
+      return `Направо${road}`;
     }
 
     function createCarElement() {
@@ -1553,6 +1674,7 @@
 
     function initMap() {
       syncViewportHeight();
+      applyThemeMode(true);
       updateVoiceGenderButton();
       updateShareButtonUI();
       if ('speechSynthesis' in window && typeof window.speechSynthesis.getVoices === 'function') {
@@ -1566,6 +1688,7 @@
       window.addEventListener('orientationchange', syncViewportHeight);
       document.addEventListener('fullscreenchange', syncViewportHeight);
       document.addEventListener('webkitfullscreenchange', syncViewportHeight);
+      document.addEventListener('pointerdown', requestWakeLock, { passive: true });
 
       map = new maplibregl.Map({
         container: 'map',
@@ -1609,8 +1732,34 @@
             paint: { 'line-color': '#38bdf8', 'line-width': 7, 'line-opacity': 0.95 }
           });
         }
+        if (!map.getSource('traffic-src')) {
+          map.addSource('traffic-src', {
+            type: 'geojson',
+            data: { type: 'FeatureCollection', features: [] }
+          });
+          map.addLayer({
+            id: 'traffic-flow-layer',
+            type: 'line',
+            source: 'traffic-src',
+            layout: { 'line-join': 'round', 'line-cap': 'round' },
+            paint: {
+              'line-width': 4.5,
+              'line-opacity': 0.92,
+              'line-color': [
+                'match',
+                ['get', 'flow'],
+                'heavy', '#ef4444',
+                'moderate', '#f59e0b',
+                '#10b981'
+              ]
+            }
+          });
+        }
         if (activeRouteCoords && activeRouteCoords.length >= 2) {
           setRouteGeoJson({ type: 'LineString', coordinates: activeRouteCoords }, activeRouteColor);
+          if (availableRoutes[selectedRouteIdx]) {
+            setTrafficOverlayGeoJson(buildTrafficSegmentsGeoJson(availableRoutes[selectedRouteIdx]));
+          }
         }
         syncViewportHeight();
       });
@@ -1630,6 +1779,7 @@
       loadBulgariaOsmCameras();
       syncLiveSignalsFromCloud();
       setInterval(syncLiveSignalsFromCloud, 15000);
+      setInterval(() => applyThemeMode(false), 60000);
       refreshOnlineUsersCount();
       setInterval(refreshOnlineUsersCount, 25000);
       if (shareLocEnabled) {
@@ -1651,6 +1801,7 @@
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
         syncViewportHeight();
+        applyThemeMode(false);
         requestWakeLock();
         loadAvgSpeedSections();
         refreshOnlineUsersCount();
@@ -1695,12 +1846,6 @@
       }
     }
 
-    function toggleNightMode() {
-      nightMode = !nightMode;
-      document.body.classList.toggle('night-mode', nightMode);
-      document.getElementById('btnTheme').textContent = nightMode ? '☀️ Ден' : '🌙 Нощ';
-    }
-
     function recenterMap() {
       setFollowMode(true);
       map.jumpTo({
@@ -1728,10 +1873,15 @@
 
     async function requestWakeLock() {
       try {
-        if ('wakeLock' in navigator) {
-          await navigator.wakeLock.request('screen');
-        }
-      } catch (e) {}
+        if (!('wakeLock' in navigator)) return;
+        if (wakeLockSentinel && !wakeLockSentinel.released) return;
+        wakeLockSentinel = await navigator.wakeLock.request('screen');
+        wakeLockSentinel.addEventListener('release', () => {
+          wakeLockSentinel = null;
+        });
+      } catch (e) {
+        wakeLockSentinel = null;
+      }
     }
 
     function getMarkerLabel(cam) {
@@ -1949,7 +2099,7 @@
 
       if (isOver && (Date.now() - lastAvgWarnTime) > 10000) {
         lastAvgWarnTime = Date.now();
-        speakBg(`Внимание, средната скорост е ${avgKmh} километра в час при лимит ${avgSection.limit}.`);
+        speakBg(`Средната скорост е ${avgKmh} при лимит ${avgSection.limit}.`);
       }
 
       if (typeof avgSection.endLat === 'number' && typeof avgSection.endLng === 'number') {
@@ -2068,7 +2218,7 @@
         document.getElementById('routeStats').textContent = `Остават ~${remKm} км`;
 
         if (remMeters < 30) {
-          speakBg('Пристигнахте в крайната точка.', true, 'arrive');
+          speakBg('Пристигнахте.', true, 'arrive');
           clearRoute();
         } else {
           if (!simInterval && closestOnRoute) {
@@ -2092,7 +2242,7 @@
 
             if (dStep <= triggerDist) {
               announcedStepIdx = i;
-              const distText = dStep > 45 ? `След ${Math.round(dStep)} метра: ` : '';
+              const distText = dStep > 45 ? `След ${Math.round(dStep)} м: ` : '';
               const clip = (!st.name && dStep <= 90) ? getClipForStep(st) : null;
               speakBg(`${distText}${phrase}`, isRoundabout, clip);
               break;
@@ -2104,21 +2254,23 @@
       let nearest = null;
       let minDist = Infinity;
       const isMovingFast = currentSpeed > 12;
+      const alertRangeM = getDynamicAlertRangeMeters(currentSpeed);
+      const voiceRangeM = Math.max(350, Math.round(alertRangeM * 0.85));
 
       cameras.forEach(cam => {
         if (cam.type === 'section' && isSectionRecentlyCompleted(cam.id)) return;
 
         const effCam = getEffectiveCamCoords(cam);
         const d = getDistanceMeters(lat, lng, effCam.lat, effCam.lng);
-        if (d > 700) return;
+        if (d > alertRangeM) return;
 
         if (closestOnRoute && closestOnRoute.distMeters <= 35 && !effCam.snapped) {
           return;
         }
 
-        if (isMovingFast && d > 75 && !effCam.snapped) {
+        if (isMovingFast && d > 85 && !effCam.snapped) {
           const bearingToCam = calculateBearing(lat, lng, effCam.lat, effCam.lng);
-          if (angleDiff(currentHeading, bearingToCam) > 55) return;
+          if (angleDiff(currentHeading, bearingToCam) > 75) return;
         }
 
         if (d < minDist) {
@@ -2128,7 +2280,7 @@
       });
 
       const banner = document.getElementById('alertBanner');
-      if (nearest && minDist <= 700) {
+      if (nearest && minDist <= alertRangeM) {
         const isPolice = nearest.type === 'police';
         const isHazard = nearest.type === 'hazard' || nearest.type === 'traffic';
         const hasLimit = (nearest.type === 'fixed' || nearest.type === 'section') && typeof nearest.limit === 'number' && nearest.limit > 0;
@@ -2155,18 +2307,18 @@
           startAvgTracker(nearest);
         }
 
-        if (lastAlertCamId !== nearest.id && minDist <= 650) {
+        if (lastAlertCamId !== nearest.id && minDist <= voiceRangeM) {
           lastAlertCamId = nearest.id;
           if (isPolice) {
-            speakBg('Внимание, полицейски патрул напред.', false, 'police');
+            speakBg('Полиция напред.', false, 'police');
           } else if (nearest.type === 'hazard') {
-            speakBg('Внимание, опасност или ремонт на пътя напред.', false);
+            speakBg('Опасност на пътя напред.', false);
           } else if (nearest.type === 'traffic') {
-            speakBg('Внимание, задръстване напред.', false);
+            speakBg('Задръстване напред.', false);
           } else {
-            const kind = nearest.type === 'section' ? 'зона за средна скорост' : 'камера за скорост';
+            const kind = nearest.type === 'section' ? 'средна скорост' : 'камера';
             const clip = nearest.type === 'section' ? 'avg_speed' : 'speed_cam';
-            speakBg(`Внимание, ${kind} с ограничение ${nearest.limit} километра в час.`, false, clip);
+            speakBg(`Внимание, ${kind}, лимит ${nearest.limit}.`, false, clip);
           }
         }
 
@@ -2174,7 +2326,7 @@
           speedBox.classList.add('overspeed');
           if (minDist <= 450 && (now - lastOverspeedVoiceTime) > 9000) {
             lastOverspeedVoiceTime = now;
-            speakBg(`Намалете скоростта, ограничението е ${nearest.limit} километра в час.`, true);
+            speakBg(`Намалете, лимит ${nearest.limit}.`, true);
           }
         } else {
           speedBox.classList.remove('overspeed');
@@ -2369,6 +2521,7 @@
         : [];
 
       setRouteGeoJson(route.geometry, activeRouteColor);
+      setTrafficOverlayGeoJson(buildTrafficSegmentsGeoJson(route));
 
       if (activeRouteCoords.length >= 2) {
         simTrack = buildSimTrackFromCoords(activeRouteCoords);
@@ -2403,7 +2556,7 @@
 
       if (shouldSpeak) {
         const firstClip = (firstStep && !firstStep.name) ? getClipForStep(firstStep) : null;
-        speakBg(`Избран е ${route.spokenLabel}, ${km} километра, около ${mins} минути. ${firstInstruction}.`, true, firstClip);
+        speakBg(`${route.label}, ${km} км, ${mins} мин. ${firstInstruction}.`, true, firstClip);
       }
     }
 
@@ -2481,6 +2634,7 @@
 
     function clearRoute() {
       setRouteGeoJson(null, null);
+      setTrafficOverlayGeoJson({ type: 'FeatureCollection', features: [] });
       if (destMarker) { destMarker.remove(); destMarker = null; }
       activeDest = null;
       availableRoutes = [];
@@ -2572,6 +2726,7 @@
         document.getElementById('btnGps').textContent = '📍 GPS';
       }
 
+      requestWakeLock();
       setFollowMode(true);
       btn.classList.add('active');
       panel.classList.add('visible');
@@ -2594,7 +2749,7 @@
           if (sampled) {
             updatePosition(sampled.lat, sampled.lng, simSpeed, sampled.bearing, sampled.bearing);
             if (sampled.finished) {
-              speakBg('Пристигнахте в крайната точка.', true, 'arrive');
+              speakBg('Пристигнахте.', true, 'arrive');
               stopSimLoopOnly();
               clearRoute();
             }
@@ -2638,6 +2793,7 @@
         return;
       }
 
+      requestWakeLock();
       setFollowMode(true);
       btn.classList.add('active');
       btn.textContent = '📍 GPS ВКЛ';
@@ -2703,7 +2859,7 @@
         pushLiveSignalToCloud(newCam, false);
       }
       renderCameras();
-      speakBg(`Сигналът ${defaultDesc} е добавен.`, true);
+      speakBg(`Добавен: ${defaultDesc}.`, true);
     }
 
     function saveNewCamera() {
