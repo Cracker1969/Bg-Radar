@@ -514,7 +514,7 @@
       });
     }
 
-    const STORAGE_CAMS_KEY = 'bg_radar_cams_v14';
+    const STORAGE_CAMS_KEY = 'bg_radar_cams_v15';
     const STORAGE_SECTIONS_KEY = 'bg_radar_sections_v1';
     const FIREBASE_DB_URL = 'https://bg-radar-default-rtdb.europe-west1.firebasedatabase.app';
     const TEMPORARY_SIGNAL_TYPES = new Set(['police', 'hazard', 'traffic']);
@@ -522,6 +522,8 @@
     const REROUTE_DIST_THRESHOLD_M = 35;
     const REROUTE_COOLDOWN_MS = 2500;
     const COMPLETED_SECTION_COOLDOWN_MS = 10 * 60 * 1000;
+    const ONLINE_TTL_MS = 75000;
+    const SESSION_ID = 'u_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
 
     const AUDIO_CLIPS = {
       turn_left: 'turn_left.mp3',
@@ -600,7 +602,19 @@
       { id: 63, lat: 42.6820, lng: 23.3520, type: 'fixed', limit: 80, desc: 'София – бул. „Цариградско шосе“, ж.к. Яворов', votes: 55 },
       { id: 64, lat: 42.6620, lng: 23.3780, type: 'fixed', limit: 80, desc: 'София – бул. „Цариградско шосе“, мост „Тех Парк“', votes: 51 },
       { id: 65, lat: 42.6950, lng: 23.3280, type: 'fixed', limit: 50, desc: 'София – бул. „Цариградско шосе“, район Средец', votes: 37 },
-      { id: 66, lat: 42.6760, lng: 23.3180, type: 'fixed', limit: 50, desc: 'София – бул. „Черни връх“, Лозенец', votes: 42 }
+      { id: 66, lat: 42.6760, lng: 23.3180, type: 'fixed', limit: 50, desc: 'София – бул. „Черни връх“, Лозенец', votes: 42 },
+      { id: 67, lat: 42.6580, lng: 23.3820, type: 'fixed', limit: 80, desc: 'София – бул. „Цариградско шосе“, при Младост 1', votes: 48 },
+      { id: 68, lat: 42.6355, lng: 23.3460, type: 'fixed', limit: 50, desc: 'София – бул. „Черни връх“, при Парадайс / Хладилника', votes: 45 },
+      { id: 69, lat: 42.7040, lng: 23.3240, type: 'fixed', limit: 50, desc: 'София – бул. „Княз Дондуков“ / бул. „Васил Левски“', votes: 36 },
+      { id: 70, lat: 42.6510, lng: 23.2850, type: 'fixed', limit: 50, desc: 'София – бул. „България“, при Бояна / Мотописта', votes: 41 },
+      { id: 71, lat: 42.5060, lng: 27.4720, type: 'fixed', limit: 50, desc: 'Бургас – бул. „Стефан Стамболов“, при Трапезица', votes: 35 },
+      { id: 72, lat: 42.5185, lng: 27.4650, type: 'fixed', limit: 50, desc: 'Бургас – бул. „Никола Петков“, Изгрев / Славейков', votes: 33 },
+      { id: 73, lat: 42.2680, lng: 27.7150, type: 'fixed', limit: 50, desc: 'Созопол – път II-99, вход откъм Черноморец', votes: 27 },
+      { id: 74, lat: 43.2165, lng: 27.9180, type: 'fixed', limit: 50, desc: 'Варна – бул. „Княз Борис I“, Приморски / Център', votes: 39 },
+      { id: 75, lat: 43.2320, lng: 27.8760, type: 'fixed', limit: 50, desc: 'Варна – бул. „Владислав Варненчик“, при Младост', votes: 37 },
+      { id: 76, lat: 42.1520, lng: 24.7580, type: 'fixed', limit: 50, desc: 'Пловдив – бул. „Цар Борис III Обединител“', votes: 34 },
+      { id: 77, lat: 42.1280, lng: 24.7320, type: 'fixed', limit: 50, desc: 'Пловдив – бул. „Александър Стамболийски“, Кючук Париж', votes: 31 },
+      { id: 78, lat: 42.4290, lng: 25.6380, type: 'fixed', limit: 50, desc: 'Стара Загора – бул. „Патриарх Евтимий“ / Славянски', votes: 29 }
     ];
 
     let cameras = pruneExpiredSignals(JSON.parse(localStorage.getItem(STORAGE_CAMS_KEY)) || defaultCameras);
@@ -643,6 +657,7 @@
     let avgSection = null;
     let lastAvgWarnTime = 0;
     const completedSectionsMap = new Map();
+    let onlineUsersCount = 1;
 
     const demoRouteEndpoints = {
       pomorie: { start: [42.5122, 27.4320], end: [42.6520, 27.6980] },
@@ -928,7 +943,7 @@
         const res = await fetch(`${base}/bg_radar_live.json`);
         if (!res.ok) return;
         const data = await res.json();
-        updateLiveStatusBadge('• Онлайн', '#34d399');
+        updateLiveStatusBadge(`• ${onlineUsersCount} онлайн`, '#34d399');
 
         const cloudItems = data && typeof data === 'object' ? Object.values(data) : [];
         const validCloudTemp = pruneExpiredSignals(cloudItems).filter(c => TEMPORARY_SIGNAL_TYPES.has(c.type));
@@ -954,6 +969,53 @@
       } catch (e) {
         updateLiveStatusBadge('• Офлайн', '#f87171');
       }
+    }
+
+    async function sendOnlineHeartbeat(leaving = false) {
+      const base = getCleanDbUrl();
+      if (!base) return;
+      const url = `${base}/bg_radar_online/${SESSION_ID}.json`;
+      try {
+        if (leaving) {
+          fetch(url, { method: 'DELETE', keepalive: true }).catch(() => {});
+          return;
+        }
+        await fetch(url, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            lastSeen: Date.now(),
+            mode: simInterval ? 'test' : (gpsWatchId !== null ? 'gps' : 'idle')
+          })
+        });
+      } catch (e) {}
+    }
+
+    async function refreshOnlineUsersCount() {
+      const base = getCleanDbUrl();
+      if (!base) return;
+      try {
+        await sendOnlineHeartbeat(false);
+        const res = await fetch(`${base}/bg_radar_online.json`);
+        if (!res.ok) return;
+        const data = await res.json();
+        const now = Date.now();
+        let activeCount = 0;
+
+        if (data && typeof data === 'object') {
+          for (const [sid, info] of Object.entries(data)) {
+            const ts = info && typeof info.lastSeen === 'number' ? info.lastSeen : 0;
+            if ((now - ts) <= ONLINE_TTL_MS) {
+              activeCount++;
+            } else if ((now - ts) > ONLINE_TTL_MS * 3) {
+              fetch(`${base}/bg_radar_online/${sid}.json`, { method: 'DELETE' }).catch(() => {});
+            }
+          }
+        }
+
+        onlineUsersCount = Math.max(1, activeCount);
+        updateLiveStatusBadge(`• ${onlineUsersCount} онлайн`, '#34d399');
+      } catch (e) {}
     }
 
     function parseSpeedLimit(raw) {
@@ -1358,6 +1420,10 @@
       loadBulgariaOsmCameras();
       syncLiveSignalsFromCloud();
       setInterval(syncLiveSignalsFromCloud, 15000);
+      refreshOnlineUsersCount();
+      setInterval(refreshOnlineUsersCount, 25000);
+      window.addEventListener('beforeunload', () => sendOnlineHeartbeat(true));
+      window.addEventListener('pagehide', () => sendOnlineHeartbeat(true));
       toggleGps(true);
     }
 
@@ -1366,6 +1432,7 @@
         syncViewportHeight();
         requestWakeLock();
         loadAvgSpeedSections();
+        refreshOnlineUsersCount();
         if (gpsWatchId !== null && navigator.geolocation) {
           navigator.geolocation.getCurrentPosition(
             (pos) => {
@@ -1378,6 +1445,8 @@
             { enableHighAccuracy: true, maximumAge: 1000, timeout: 8000 }
           );
         }
+      } else {
+        sendOnlineHeartbeat(true);
       }
     });
 
