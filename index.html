@@ -102,7 +102,7 @@
 
     .route-info-bar {
       position: absolute; top: 48px; left: 10px; right: 10px; z-index: 1000;
-      background: rgba(6, 78, 59, 0.92); border: 1px solid #34d399;
+      background: rgba(6, 78, 59, 0.94); border: 1px solid #34d399;
       border-radius: 14px; padding: 8px 12px; display: none; flex-direction: column; gap: 5px;
       box-shadow: 0 6px 20px rgba(0,0,0,0.45);
     }
@@ -125,7 +125,7 @@
     }
 
     .avg-speed-bar {
-      position: absolute; top: 132px; left: 10px; right: 10px; z-index: 1001;
+      position: absolute; top: 184px; left: 10px; right: 10px; z-index: 1001;
       background: rgba(76, 29, 149, 0.95); border: 1px solid #c4b5fd;
       border-radius: 14px; padding: 8px 12px; display: none; align-items: center; justify-content: space-between; gap: 8px;
       box-shadow: 0 6px 20px rgba(0,0,0,0.5);
@@ -140,7 +140,7 @@
     }
 
     .alert-banner {
-      position: absolute; top: 184px; left: 10px; right: 10px; z-index: 1001;
+      position: absolute; top: 238px; left: 10px; right: 10px; z-index: 1001;
       background: linear-gradient(135deg, #991b1b, #dc2626); border: 2px solid #fca5a5;
       border-radius: 18px; padding: 12px 14px; display: none; align-items: center; justify-content: space-between;
       box-shadow: 0 10px 30px rgba(220, 38, 38, 0.55);
@@ -180,7 +180,7 @@
       border-radius: 14px; padding: 8px 12px; display: none; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;
     }
     .sim-controls.has-route {
-      top: 124px;
+      top: 138px;
     }
     .sim-controls.visible { display: flex; }
     .sim-controls select {
@@ -282,10 +282,22 @@
         display: none;
       }
       .sim-controls.has-route {
-        top: 94px;
+        top: 102px;
         left: 72px;
         right: 72px;
         padding: 4px 8px;
+      }
+      .avg-speed-bar {
+        top: 144px;
+        left: 72px;
+        right: 72px;
+        padding: 5px 10px;
+      }
+      .alert-banner {
+        top: 186px;
+        left: 72px;
+        right: 72px;
+        padding: 8px 10px;
       }
       .route-stats { font-size: 12px; }
       .route-maneuver { font-size: 11px; margin-top: 1px; }
@@ -519,8 +531,8 @@
     const FIREBASE_DB_URL = 'https://bg-radar-default-rtdb.europe-west1.firebasedatabase.app';
     const TEMPORARY_SIGNAL_TYPES = new Set(['police', 'hazard', 'traffic']);
     const TEMP_SIGNAL_TTL_MS = 2 * 60 * 60 * 1000;
-    const REROUTE_DIST_THRESHOLD_M = 35;
-    const REROUTE_COOLDOWN_MS = 2500;
+    const REROUTE_DIST_THRESHOLD_M = 65;
+    const REROUTE_COOLDOWN_MS = 4500;
     const COMPLETED_SECTION_COOLDOWN_MS = 10 * 60 * 1000;
     const ONLINE_TTL_MS = 75000;
     const SESSION_ID = 'u_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
@@ -1374,6 +1386,10 @@
 
       map.on('dragstart', () => {
         setFollowMode(false);
+        if (tapPopup) {
+          tapPopup.remove();
+          tapPopup = null;
+        }
       });
 
       map.on('click', handleMapTap);
@@ -1840,7 +1856,7 @@
         const remKm = (remMeters / 1000).toFixed(1);
         document.getElementById('routeStats').textContent = `Остават ~${remKm} км`;
 
-        if (remMeters < 45) {
+        if (remMeters < 30) {
           speakBg('Пристигнахте в крайната точка.', true, 'arrive');
           clearRoute();
         } else {
@@ -2301,8 +2317,10 @@
             spokenLabel: 'тестовият маршрут'
           }));
           if (destMarker) destMarker.remove();
+          const destPopup = new maplibregl.Popup({ offset: 20 }).setHTML(`🏁 ${label}`);
           destMarker = new maplibregl.Marker({ color: '#10b981' })
             .setLngLat([endLng, endLat])
+            .setPopup(destPopup)
             .addTo(map);
           activeDest = { lat: endLat, lng: endLng, name: label };
           syncSimControlsOffset();
@@ -2455,6 +2473,7 @@
     function closeAddModal() { document.getElementById('addModal').classList.remove('visible'); }
 
     function quickReportSignal(type, defaultDesc) {
+      if (!confirm(`Подай сигнал „${defaultDesc}“ на текущата позиция?`)) return;
       const now = Date.now();
       const newCam = {
         id: createUniqueSignalId(),
