@@ -283,7 +283,7 @@
     .car-arrow-inner {
       width: 40px; height: 40px;
       display: flex; align-items: center; justify-content: center;
-      transition: transform 0.15s linear;
+      transition: transform 0.12s linear;
       filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.75));
     }
 
@@ -441,12 +441,12 @@
       });
     }
 
-    const STORAGE_CAMS_KEY = 'bg_radar_cams_v11';
+    const STORAGE_CAMS_KEY = 'bg_radar_cams_v12';
     const STORAGE_SECTIONS_KEY = 'bg_radar_sections_v1';
     const FIREBASE_DB_URL = 'https://bg-radar-default-rtdb.europe-west1.firebasedatabase.app';
     const POLICE_TTL_MS = 2 * 60 * 60 * 1000;
-    const REROUTE_DIST_THRESHOLD_M = 65;
-    const REROUTE_COOLDOWN_MS = 6000;
+    const REROUTE_DIST_THRESHOLD_M = 35;
+    const REROUTE_COOLDOWN_MS = 2500;
 
     const AUDIO_CLIPS = {
       turn_left: 'turn_left.mp3',
@@ -1277,7 +1277,7 @@
               updatePosition(pos.coords.latitude, pos.coords.longitude, kmh, pos.coords.heading);
             },
             () => {},
-            { enableHighAccuracy: true, maximumAge: 2000, timeout: 8000 }
+            { enableHighAccuracy: true, maximumAge: 1000, timeout: 8000 }
           );
         }
       }
@@ -1568,17 +1568,6 @@
         moved = getDistanceMeters(prevPos.lat, prevPos.lng, lat, lng);
       }
 
-      const targetHeading = (typeof forcedHeading === 'number' && !isNaN(forcedHeading))
-        ? forcedHeading
-        : ((typeof gpsHeading === 'number' && !isNaN(gpsHeading) && moved > 2.5)
-            ? gpsHeading
-            : (moved > 1.2 ? calculateBearing(prevPos.lat, prevPos.lng, lat, lng) : currentHeading));
-
-      if (moved > 1.0 || (typeof forcedHeading === 'number' && !isNaN(forcedHeading))) {
-        const smoothFactor = simInterval ? 0.35 : 0.25;
-        currentHeading = lerpAngle(currentHeading, targetHeading, smoothFactor);
-      }
-
       let computedSpeed = (typeof speedKmh === 'number' && !isNaN(speedKmh) && speedKmh >= 0)
         ? speedKmh
         : 0;
@@ -1590,10 +1579,23 @@
         }
       }
 
+      const roundedSpeed = Math.round(computedSpeed);
+      const isActuallyMoving = !!simInterval || (roundedSpeed >= 8 && moved >= 3.5);
+
+      if (typeof forcedHeading === 'number' && !isNaN(forcedHeading)) {
+        currentHeading = lerpAngle(currentHeading, forcedHeading, 0.35);
+      } else if (isActuallyMoving) {
+        const hasValidGpsHeading = (typeof gpsHeading === 'number' && !isNaN(gpsHeading) && gpsHeading >= 0 && gpsHeading <= 360);
+        const targetHeading = hasValidGpsHeading
+          ? gpsHeading
+          : (prevPos && moved >= 3.5 ? calculateBearing(prevPos.lat, prevPos.lng, lat, lng) : currentHeading);
+        currentHeading = lerpAngle(currentHeading, targetHeading, 0.25);
+      }
+
       prevPos = { lat, lng };
       prevPosTime = now;
       currentPos = { lat, lng };
-      currentSpeed = Math.round(computedSpeed);
+      currentSpeed = roundedSpeed;
 
       if (carMarker) {
         carMarker.setLngLat([lng, lat]);
@@ -1934,10 +1936,7 @@
       }
     }
 
-    async function startNavigation(destLat, destLng, destName, options = {}) {
-      const keepSimRunning = !!options.keepSimRunning;
-      const autoFitBounds = options.autoFitBounds !== false;
-
+    async function startNavigation(destLat, destLng, destName) {
       document.getElementById('navPanel').classList.remove('visible');
       document.getElementById('btnNav').classList.remove('active');
       if (tapPopup) {
@@ -2002,18 +2001,7 @@
         syncSimControlsOffset();
 
         applySelectedRoute(fastestIdx, true);
-
-        const coords = rawRoutes[fastestIdx].geometry.coordinates;
-        if (autoFitBounds && !keepSimRunning && coords && coords.length > 1) {
-          const bounds = coords.reduce((b, c) => b.extend(c), new maplibregl.LngLatBounds(coords[0], coords[0]));
-          map.fitBounds(bounds, { padding: 70, pitch: 0, duration: 600 });
-          setTimeout(() => {
-            recenterMap();
-          }, 1200);
-        } else {
-          setFollowMode(true);
-          recenterMap();
-        }
+        recenterMap();
       } catch (e) {
         alert('Грешка при зареждане на маршрута.');
       }
