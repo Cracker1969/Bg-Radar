@@ -649,6 +649,35 @@
       return { lat: cam.lat, lng: cam.lng, snapped: false };
     }
 
+    async function loadAvgSpeedSections() {
+      try {
+        const res = await fetch(`./sections.json?t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const list = await res.json();
+        if (!Array.isArray(list) || list.length === 0) return;
+
+        cameras = cameras.filter(c => c.type !== 'section');
+
+        list.forEach(sec => {
+          if (typeof sec.startLat !== 'number' || typeof sec.startLng !== 'number') return;
+          cameras.push({
+            id: sec.id,
+            lat: sec.startLat,
+            lng: sec.startLng,
+            endLat: typeof sec.endLat === 'number' ? sec.endLat : null,
+            endLng: typeof sec.endLng === 'number' ? sec.endLng : null,
+            type: 'section',
+            limit: sec.limit || 90,
+            desc: sec.desc || 'Средна скорост',
+            votes: 50
+          });
+        });
+
+        saveCamsStorage();
+        renderCameras();
+      } catch (e) {}
+    }
+
     function syncSimControlsOffset() {
       const simEl = document.getElementById('simControls');
       if (!simEl) return;
@@ -1188,6 +1217,7 @@
 
       renderCameras();
       requestWakeLock();
+      loadAvgSpeedSections();
       loadBulgariaOsmCameras();
       syncLiveSignalsFromCloud();
       setInterval(syncLiveSignalsFromCloud, 15000);
@@ -1198,6 +1228,7 @@
       if (document.visibilityState === 'visible') {
         syncViewportHeight();
         requestWakeLock();
+        loadAvgSpeedSections();
         if (gpsWatchId !== null && navigator.geolocation) {
           navigator.geolocation.getCurrentPosition(
             (pos) => {
@@ -1400,6 +1431,8 @@
         id: cam.id,
         limit: cam.limit,
         desc: cam.desc,
+        endLat: typeof cam.endLat === 'number' ? cam.endLat : null,
+        endLng: typeof cam.endLng === 'number' ? cam.endLng : null,
         startTime: Date.now(),
         distanceMeters: 0,
         lastLat: currentPos.lat,
@@ -1446,7 +1479,16 @@
         speakBg(`Внимание, средната скорост е ${avgKmh} километра в час при лимит ${avgSection.limit}.`);
       }
 
-      if (avgSection.distanceMeters > 25000) {
+      if (avgSection.endLat && avgSection.endLng) {
+        const distToEnd = getDistanceMeters(lat, lng, avgSection.endLat, avgSection.endLng);
+        if (distToEnd <= 80 && avgSection.distanceMeters > 300) {
+          speakBg('Край на зоната за средна скорост.', true);
+          stopAvgTracker();
+          return;
+        }
+      }
+
+      if (avgSection.distanceMeters > 60000) {
         stopAvgTracker();
       }
     }
