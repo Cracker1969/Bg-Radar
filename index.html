@@ -271,7 +271,7 @@
     .car-arrow-inner {
       width: 40px; height: 40px;
       display: flex; align-items: center; justify-content: center;
-      transition: transform 0.2s linear;
+      transition: transform 0.15s linear;
       filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.75));
     }
 
@@ -566,6 +566,19 @@
       trakia: { start: [42.6480, 23.4350], end: [42.2480, 24.7560] },
       sofia: { start: [42.6285, 23.3610], end: [42.6390, 23.4620] }
     };
+
+    function normalizeAngle(deg) {
+      return ((deg % 360) + 360) % 360;
+    }
+
+    function lerpAngle(fromDeg, toDeg, alpha) {
+      const a = normalizeAngle(fromDeg);
+      const b = normalizeAngle(toDeg);
+      let diff = b - a;
+      if (diff > 180) diff -= 360;
+      if (diff < -180) diff += 360;
+      return normalizeAngle(a + diff * Math.max(0, Math.min(1, alpha)));
+    }
 
     function syncSimControlsOffset() {
       const simEl = document.getElementById('simControls');
@@ -998,9 +1011,9 @@
       const wrap = document.createElement('div');
       wrap.className = 'car-arrow-wrap';
       wrap.innerHTML = `
-        <div id="carArrowInner" class="car-arrow-inner">
-          <svg width="36" height="36" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path d="M32 6L54 54L32 43L10 54L32 6Z" fill="#06b6d4" stroke="#ffffff" stroke-width="5" stroke-linejoin="round"/>
+        <div id="carArrowInner" class="car-arrow-inner" style="transform: rotate(0deg);">
+          <svg width="38" height="38" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <polygon points="32,5 53,55 32,43 11,55" fill="#06b6d4" stroke="#ffffff" stroke-width="4.5" stroke-linejoin="round"/>
           </svg>
         </div>
       `;
@@ -1144,7 +1157,7 @@
 
       const arrowEl = document.getElementById('carArrowInner');
       if (arrowEl) {
-        arrowEl.style.transform = is3D ? 'rotate(0deg)' : `rotate(${currentHeading}deg)`;
+        arrowEl.style.transform = is3D ? 'rotate(0deg)' : `rotate(${currentHeading.toFixed(1)}deg)`;
       }
     }
 
@@ -1374,15 +1387,17 @@
 
       if (prevPos) {
         moved = getDistanceMeters(prevPos.lat, prevPos.lng, lat, lng);
-        if (moved > 1.5) {
-          currentHeading = calculateBearing(prevPos.lat, prevPos.lng, lat, lng);
-        }
       }
 
-      if (typeof forcedHeading === 'number' && !isNaN(forcedHeading)) {
-        currentHeading = forcedHeading;
-      } else if (typeof gpsHeading === 'number' && !isNaN(gpsHeading) && moved > 3) {
-        currentHeading = gpsHeading;
+      const targetHeading = (typeof forcedHeading === 'number' && !isNaN(forcedHeading))
+        ? forcedHeading
+        : ((typeof gpsHeading === 'number' && !isNaN(gpsHeading) && moved > 3)
+            ? gpsHeading
+            : (moved > 1.5 ? calculateBearing(prevPos.lat, prevPos.lng, lat, lng) : currentHeading));
+
+      if (moved > 1.2 || (typeof forcedHeading === 'number' && !isNaN(forcedHeading))) {
+        const smoothFactor = simInterval ? 0.35 : 0.25;
+        currentHeading = lerpAngle(currentHeading, targetHeading, smoothFactor);
       }
 
       let computedSpeed = (typeof speedKmh === 'number' && !isNaN(speedKmh) && speedKmh >= 0)
@@ -1407,7 +1422,7 @@
 
       const arrowEl = document.getElementById('carArrowInner');
       if (arrowEl) {
-        arrowEl.style.transform = is3D ? 'rotate(0deg)' : `rotate(${currentHeading}deg)`;
+        arrowEl.style.transform = is3D ? 'rotate(0deg)' : `rotate(${currentHeading.toFixed(1)}deg)`;
       }
 
       if (map && followMode) {
