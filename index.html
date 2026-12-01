@@ -354,9 +354,10 @@
       flex-direction: column;
       align-items: center;
       pointer-events: auto;
+      cursor: pointer;
     }
     .friend-badge {
-      background: rgba(5, 150, 105, 0.95);
+      background: rgba(5, 150, 105, 0.96);
       color: #ecfdf5;
       border: 1.5px solid #a7f3d0;
       border-radius: 999px;
@@ -366,6 +367,11 @@
       white-space: nowrap;
       box-shadow: 0 3px 10px rgba(0, 0, 0, 0.65);
       margin-bottom: 3px;
+    }
+    .friend-badge.stale {
+      background: rgba(146, 64, 14, 0.95);
+      border-color: #fde68a;
+      color: #fef3c7;
     }
     .friend-dot {
       width: 28px;
@@ -697,7 +703,7 @@
     let soundEnabled = true;
     let voiceGender = localStorage.getItem('bg_radar_voice_gender') || 'female';
     let currentAudioObj = null;
-    let themeMode = localStorage.getItem(STORAGE_THEME_MODE_KEY) || 'auto'; // 'auto' | 'day' | 'night'
+    let themeMode = localStorage.getItem(STORAGE_THEME_MODE_KEY) || 'auto';
     let nightMode = false;
     let lastBeepTime = 0;
     let lastSpokenKey = '';
@@ -724,6 +730,7 @@
     let shareRoomCode = localStorage.getItem('bg_radar_share_room') || '';
     let shareNickname = localStorage.getItem('bg_radar_share_nick') || '';
     let friendMarkers = {};
+    let friendsCache = {};
     let lastFriendPushTime = 0;
     let lastFriendSentPos = null;
 
@@ -837,17 +844,43 @@
         .slice(0, 24);
     }
 
+    function formatAgeLabel(ageSec) {
+      if (ageSec <= 6) return 'сега';
+      if (ageSec < 60) return `преди ${ageSec} сек`;
+      const mins = Math.floor(ageSec / 60);
+      return `преди ${mins} мин`;
+    }
+
+    function formatDistanceText(meters) {
+      if (meters < 1000) return `${Math.round(meters)} м`;
+      return `${(meters / 1000).toFixed(1)} км`;
+    }
+
     function updateShareButtonUI() {
       const btn = document.getElementById('btnShareLoc');
       if (!btn) return;
-      btn.textContent = shareLocEnabled ? `👥 ${shareRoomCode}` : '👥 Приятели: ИЗКЛ';
-      btn.style.borderColor = shareLocEnabled ? '#34d399' : '#475569';
-      btn.style.color = shareLocEnabled ? '#34d399' : '#f8fafc';
+      if (!shareLocEnabled) {
+        btn.textContent = '👥 Приятели: ИЗКЛ';
+        btn.style.borderColor = '#475569';
+        btn.style.color = '#f8fafc';
+        return;
+      }
+      const now = Date.now();
+      const activeCount = Object.values(friendsCache).filter(info =>
+        info && typeof info.lat === 'number' && typeof info.lng === 'number' && ((now - (info.updatedAt || 0)) <= 180000)
+      ).length;
+      btn.textContent = activeCount > 0
+        ? `👥 ${shareRoomCode} (${activeCount})`
+        : `👥 ${shareRoomCode}`;
+      btn.style.borderColor = '#34d399';
+      btn.style.color = '#34d399';
     }
 
     function clearFriendMarkers() {
       Object.values(friendMarkers).forEach(m => m.remove());
       friendMarkers = {};
+      friendsCache = {};
+      updateShareButtonUI();
     }
 
     async function removeMySharedLocation() {
@@ -866,7 +899,6 @@
       if (shareLocEnabled) {
         shareLocEnabled = false;
         localStorage.setItem('bg_radar_share_enabled', '0');
-        updateShareButtonUI();
         await removeMySharedLocation();
         clearFriendMarkers();
         return;
@@ -902,7 +934,7 @@
       if (!base || !room) return;
 
       const now = Date.now();
-      if (!force && (now - lastFriendPushTime) < 9000) return;
+      if (!force && (now - lastFriendPushTime) < 5000) return;
 
       if (!force && lastFriendSentPos) {
         const movedSinceLast = getDistanceMeters(
@@ -911,7 +943,7 @@
           currentPos.lat,
           currentPos.lng
         );
-        if (movedSinceLast < 15) return;
+        if (movedSinceLast < 8 && (now - lastFriendPushTime) < 12000) return;
       }
 
       lastFriendPushTime = now;
@@ -932,6 +964,86 @@
       } catch (e) {}
     }
 
+    function openFriendPopup(sid) {
+      const info = friendsCache[sid];
+      if (!info || typeof info.lat !== 'number' || typeof info.lng !== 'number') return;
+      const now = Date.now();
+      const ageSec = Math.max(0, Math.round((now - (info.updatedAt || now)) / 1000));
+      const distM = getDistanceMeters(currentPos.lat, currentPos.lng, info.lat, info.lng);
+      const safeName = String(info.nick || 'Приятел').replace(/'/g, "\\'");
+
+      if (tapPopup) {
+        tapPopup.remove();
+        tapPopup = null;
+      }
+
+      const html = `
+        <div style="min-width:190px;">
+          <div style="font-size:14px; font-weight:800;">🚘 ${info.nick || 'Приятел'}</div>
+          <div style="font-size:12px; color:#cbd5e1; margin-top:4px;">Скорост: <b>${info.speed || 0} км/ч</b></div>
+          <div style="font-size:12px; color:#cbd5e1; margin-top:2px;">Разстояние: <b>${formatDistanceText(distM)}</b></div>
+          <div style="font-size:11px; color:#94a3b8; margin-top:2px;">Актуализация: ${formatAgeLabel(ageSec)}</div>
+          <button class="btn-drive-here" onclick="startNavFromTap(${info.lat.toFixed(6)}, ${info.lng.toFixed(6)}, '${safeName}')">🧭 Карай към него</button>
+        </div>
+      `;
+
+      tapPopup = new maplibregl.Popup({ offset: 24, closeButton: true })
+        .setLngLat([info.lng, info.lat])
+        .setHTML(html)
+        .addTo(map);
+    }
+
+    function renderFriendsFromCache() {
+      if (!shareLocEnabled) {
+        clearFriendMarkers();
+        return;
+      }
+      const now = Date.now();
+      const activeIds = new Set();
+
+      for (const [sid, info] of Object.entries(friendsCache)) {
+        if (sid === SESSION_ID || !info) continue;
+        const ageMs = now - (info.updatedAt || 0);
+        if (ageMs > 180000) continue;
+        if (typeof info.lat !== 'number' || typeof info.lng !== 'number') continue;
+
+        activeIds.add(sid);
+        const ageSec = Math.max(0, Math.round(ageMs / 1000));
+        const isStale = ageSec > 25;
+        const label = isStale
+          ? `${info.nick || 'Приятел'} • ${info.speed || 0} км/ч (${formatAgeLabel(ageSec)})`
+          : `${info.nick || 'Приятел'} • ${info.speed || 0} км/ч`;
+
+        if (friendMarkers[sid]) {
+          friendMarkers[sid].setLngLat([info.lng, info.lat]);
+          const badge = friendMarkers[sid].getElement().querySelector('.friend-badge');
+          if (badge) {
+            badge.textContent = label;
+            badge.classList.toggle('stale', isStale);
+          }
+        } else {
+          const el = document.createElement('div');
+          el.className = 'friend-marker';
+          el.innerHTML = `<div class="friend-badge${isStale ? ' stale' : ''}">${label}</div><div class="friend-dot">🚘</div>`;
+          el.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            openFriendPopup(sid);
+          });
+          friendMarkers[sid] = new maplibregl.Marker({ element: el, anchor: 'bottom' })
+            .setLngLat([info.lng, info.lat])
+            .addTo(map);
+        }
+      }
+
+      for (const sid of Object.keys(friendMarkers)) {
+        if (!activeIds.has(sid)) {
+          friendMarkers[sid].remove();
+          delete friendMarkers[sid];
+        }
+      }
+      updateShareButtonUI();
+    }
+
     async function syncFriendsFromRoom() {
       if (!shareLocEnabled) {
         clearFriendMarkers();
@@ -945,39 +1057,8 @@
         const res = await fetch(`${base}/bg_radar_friends/${room}.json`);
         if (!res.ok) return;
         const data = await res.json();
-        const now = Date.now();
-        const activeIds = new Set();
-
-        if (data && typeof data === 'object') {
-          for (const [sid, info] of Object.entries(data)) {
-            if (sid === SESSION_ID || !info) continue;
-            if ((now - (info.updatedAt || 0)) > 60000) continue;
-            if (typeof info.lat !== 'number' || typeof info.lng !== 'number') continue;
-
-            activeIds.add(sid);
-            const label = `${info.nick || 'Приятел'} • ${info.speed || 0} км/ч`;
-
-            if (friendMarkers[sid]) {
-              friendMarkers[sid].setLngLat([info.lng, info.lat]);
-              const badge = friendMarkers[sid].getElement().querySelector('.friend-badge');
-              if (badge) badge.textContent = label;
-            } else {
-              const el = document.createElement('div');
-              el.className = 'friend-marker';
-              el.innerHTML = `<div class="friend-badge">${label}</div><div class="friend-dot">🚘</div>`;
-              friendMarkers[sid] = new maplibregl.Marker({ element: el, anchor: 'bottom' })
-                .setLngLat([info.lng, info.lat])
-                .addTo(map);
-            }
-          }
-        }
-
-        for (const sid of Object.keys(friendMarkers)) {
-          if (!activeIds.has(sid)) {
-            friendMarkers[sid].remove();
-            delete friendMarkers[sid];
-          }
-        }
+        friendsCache = (data && typeof data === 'object') ? data : {};
+        renderFriendsFromCache();
       } catch (e) {}
     }
 
@@ -1786,7 +1867,8 @@
         pushMyLocationToRoom(true);
         syncFriendsFromRoom();
       }
-      setInterval(syncFriendsFromRoom, 8000);
+      setInterval(syncFriendsFromRoom, 3500);
+      setInterval(renderFriendsFromCache, 3500);
       window.addEventListener('beforeunload', () => {
         sendOnlineHeartbeat(true);
         removeMySharedLocation();
