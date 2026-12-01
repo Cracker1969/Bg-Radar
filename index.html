@@ -442,6 +442,8 @@
       });
     }
 
+    const STORAGE_CAMS_KEY = 'bg_radar_cams_v10';
+    const STORAGE_SECTIONS_KEY = 'bg_radar_sections_v1';
     const FIREBASE_DB_URL = 'https://bg-radar-default-rtdb.europe-west1.firebasedatabase.app';
     const POLICE_TTL_MS = 2 * 60 * 60 * 1000;
 
@@ -522,27 +524,10 @@
       { id: 63, lat: 42.6820, lng: 23.3520, type: 'fixed', limit: 80, desc: 'София – бул. „Цариградско шосе“, ж.к. Яворов', votes: 55 },
       { id: 64, lat: 42.6620, lng: 23.3780, type: 'fixed', limit: 80, desc: 'София – бул. „Цариградско шосе“, мост „Тех Парк“', votes: 51 },
       { id: 65, lat: 42.6950, lng: 23.3280, type: 'fixed', limit: 50, desc: 'София – бул. „Цариградско шосе“, район Средец', votes: 37 },
-      { id: 66, lat: 42.6760, lng: 23.3180, type: 'fixed', limit: 50, desc: 'София – бул. „Черни връх“, Лозенец', votes: 42 },
-      { id: 101, lat: 42.4410, lng: 24.3120, type: 'section', limit: 140, desc: 'Средна скорост: АМ Тракия (Щърково – Цалапица)', votes: 39 },
-      { id: 102, lat: 42.2550, lng: 24.6850, type: 'section', limit: 140, desc: 'Средна скорост: АМ Тракия (Радиново – Царацово – Трилистник)', votes: 44 },
-      { id: 103, lat: 42.2650, lng: 24.9850, type: 'section', limit: 140, desc: 'Средна скорост: АМ Тракия (Трилистник – Опълченец)', votes: 36 },
-      { id: 104, lat: 43.2350, lng: 27.6850, type: 'section', limit: 140, desc: 'Средна скорост: АМ Хемус (Девня – Игнатиево)', votes: 35 },
-      { id: 105, lat: 43.2650, lng: 27.0850, type: 'section', limit: 140, desc: 'Средна скорост: АМ Хемус (Белокопитово – Каспичан)', votes: 33 },
-      { id: 106, lat: 42.6950, lng: 23.1850, type: 'section', limit: 140, desc: 'Средна скорост: АМ Струма (София – тунел „Мало Бучино“)', votes: 41 },
-      { id: 107, lat: 41.5850, lng: 23.2750, type: 'section', limit: 140, desc: 'Средна скорост: АМ Струма (Сандански – Дамяница)', votes: 29 },
-      { id: 108, lat: 42.0250, lng: 23.0850, type: 'section', limit: 140, desc: 'Средна скорост: АМ Струма (Българчево – Покровник)', votes: 27 },
-      { id: 109, lat: 41.8850, lng: 25.8450, type: 'section', limit: 140, desc: 'Средна скорост: АМ Марица (Харманли – Любимец – Свиленград)', votes: 32 },
-      { id: 110, lat: 42.7550, lng: 23.3850, type: 'section', limit: 120, desc: 'Средна скорост: Северна скоростна тангента (Илиянци – Чепинци)', votes: 48 },
-      { id: 111, lat: 42.2250, lng: 23.0650, type: 'section', limit: 90, desc: 'Средна скорост: Път I-1 (Слатино – Кочериново)', votes: 25 },
-      { id: 112, lat: 43.2650, lng: 27.1850, type: 'section', limit: 90, desc: 'Средна скорост: Път I-2 (Струйно – Шумен)', votes: 24 },
-      { id: 113, lat: 43.2950, lng: 24.3150, type: 'section', limit: 90, desc: 'Средна скорост: Път I-3 (Долни Дъбник – Телиш)', votes: 26 },
-      { id: 114, lat: 43.0150, lng: 24.2850, type: 'section', limit: 90, desc: 'Средна скорост: Път I-4 (Български извор – Сопот – Голец)', votes: 28 },
-      { id: 115, lat: 43.5850, lng: 25.8850, type: 'section', limit: 90, desc: 'Средна скорост: Път I-5 (Тръстеник – Обретеник)', votes: 23 },
-      { id: 116, lat: 43.1450, lng: 25.6350, type: 'section', limit: 90, desc: 'Средна скорост: Път I-5 (Полски Тръмбеш – Поликраище – Самоводене)', votes: 30 },
-      { id: 117, lat: 42.5450, lng: 22.9850, type: 'section', limit: 90, desc: 'Средна скорост: Път I-6 (Беланица – Радомир)', votes: 22 }
+      { id: 66, lat: 42.6760, lng: 23.3180, type: 'fixed', limit: 50, desc: 'София – бул. „Черни връх“, Лозенец', votes: 42 }
     ];
 
-    let cameras = pruneExpiredPolice(JSON.parse(localStorage.getItem('bg_radar_cams_v9')) || defaultCameras);
+    let cameras = pruneExpiredPolice(JSON.parse(localStorage.getItem(STORAGE_CAMS_KEY)) || defaultCameras);
     let map, carMarker, destMarker, tapPopup;
     let camMarkers = [];
     let currentPos = { lat: 42.5585, lng: 27.6415 };
@@ -649,32 +634,47 @@
       return { lat: cam.lat, lng: cam.lng, snapped: false };
     }
 
+    function applySectionsList(list) {
+      if (!Array.isArray(list) || list.length === 0) return;
+      cameras = cameras.filter(c => c.type !== 'section');
+
+      list.forEach(sec => {
+        if (typeof sec.startLat !== 'number' || typeof sec.startLng !== 'number') return;
+        cameras.push({
+          id: sec.id,
+          lat: sec.startLat,
+          lng: sec.startLng,
+          endLat: typeof sec.endLat === 'number' ? sec.endLat : null,
+          endLng: typeof sec.endLng === 'number' ? sec.endLng : null,
+          type: 'section',
+          limit: sec.limit || 90,
+          desc: sec.desc || 'Средна скорост',
+          votes: 50
+        });
+      });
+
+      saveCamsStorage();
+      renderCameras();
+    }
+
     async function loadAvgSpeedSections() {
+      try {
+        const cachedRaw = localStorage.getItem(STORAGE_SECTIONS_KEY);
+        if (cachedRaw) {
+          const cachedList = JSON.parse(cachedRaw);
+          if (Array.isArray(cachedList) && cachedList.length > 0) {
+            applySectionsList(cachedList);
+          }
+        }
+      } catch (e) {}
+
       try {
         const res = await fetch(`./sections.json?t=${Date.now()}`, { cache: 'no-store' });
         if (!res.ok) return;
         const list = await res.json();
         if (!Array.isArray(list) || list.length === 0) return;
-
-        cameras = cameras.filter(c => c.type !== 'section');
-
-        list.forEach(sec => {
-          if (typeof sec.startLat !== 'number' || typeof sec.startLng !== 'number') return;
-          cameras.push({
-            id: sec.id,
-            lat: sec.startLat,
-            lng: sec.startLng,
-            endLat: typeof sec.endLat === 'number' ? sec.endLat : null,
-            endLng: typeof sec.endLng === 'number' ? sec.endLng : null,
-            type: 'section',
-            limit: sec.limit || 90,
-            desc: sec.desc || 'Средна скорост',
-            votes: 50
-          });
-        });
-
-        saveCamsStorage();
-        renderCameras();
+        localStorage.setItem(STORAGE_SECTIONS_KEY, JSON.stringify(list));
+        applySectionsList(list);
       } catch (e) {}
     }
 
@@ -744,7 +744,7 @@
     }
 
     function saveCamsStorage() {
-      localStorage.setItem('bg_radar_cams_v9', JSON.stringify(cameras));
+      localStorage.setItem(STORAGE_CAMS_KEY, JSON.stringify(cameras));
     }
 
     function setFollowMode(enabled) {
@@ -1479,7 +1479,7 @@
         speakBg(`Внимание, средната скорост е ${avgKmh} километра в час при лимит ${avgSection.limit}.`);
       }
 
-      if (avgSection.endLat && avgSection.endLng) {
+      if (typeof avgSection.endLat === 'number' && typeof avgSection.endLng === 'number') {
         const distToEnd = getDistanceMeters(lat, lng, avgSection.endLat, avgSection.endLng);
         if (distToEnd <= 80 && avgSection.distanceMeters > 300) {
           speakBg('Край на зоната за средна скорост.', true);
@@ -2172,7 +2172,7 @@
 
     function exportAddedCameras() {
       const defaultIds = new Set(defaultCameras.map(c => c.id));
-      const customOnes = cameras.filter(c => !defaultIds.has(c.id) && c.id < 900000000);
+      const customOnes = cameras.filter(c => !defaultIds.has(c.id) && c.id < 900000000 && c.type !== 'section');
       if (customOnes.length === 0) {
         alert('Нямаш ръчно добавени нови сигнали за експортиране.');
         return;
