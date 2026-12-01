@@ -345,6 +345,39 @@
     .cam-marker.hazard { background: #d97706; font-size: 16px; }
     .cam-marker.traffic { background: #ea580c; font-size: 16px; }
 
+    .friend-marker {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      pointer-events: auto;
+    }
+    .friend-badge {
+      background: rgba(5, 150, 105, 0.95);
+      color: #ecfdf5;
+      border: 1.5px solid #a7f3d0;
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-size: 11px;
+      font-weight: 800;
+      white-space: nowrap;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.65);
+      margin-bottom: 3px;
+    }
+    .friend-dot {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: #10b981;
+      border: 3px solid #ffffff;
+      color: #052e16;
+      font-size: 14px;
+      font-weight: 900;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 12px rgba(16, 185, 129, 0.7);
+    }
+
     .car-arrow-wrap {
       width: 56px; height: 56px; border-radius: 50%;
       background: rgba(56, 189, 248, 0.25);
@@ -458,6 +491,7 @@
         <button class="btn-quick traffic" onclick="quickReportSignal('traffic', 'Задръстване / Бавен трафик')">🚗 Трафик</button>
       </div>
       <div class="mini-row">
+        <button id="btnShareLoc" class="btn-small-pill" onclick="toggleFriendShare()">👥 Приятели: ИЗКЛ</button>
         <button id="btnFullscreen" class="btn-small-pill btn-fullscreen" onclick="toggleFullscreen()">⛶ Цял екран</button>
         <button id="btn3D" class="btn-small-pill btn-3d active" onclick="toggle3D()">🧊 3D</button>
         <button id="btnTheme" class="btn-small-pill" onclick="toggleNightMode()">🌙 Нощ</button>
@@ -671,11 +705,170 @@
     const completedSectionsMap = new Map();
     let onlineUsersCount = 1;
 
+    let shareLocEnabled = localStorage.getItem('bg_radar_share_enabled') === '1';
+    let shareRoomCode = localStorage.getItem('bg_radar_share_room') || '';
+    let shareNickname = localStorage.getItem('bg_radar_share_nick') || '';
+    let friendMarkers = {};
+    let lastFriendPushTime = 0;
+    let lastFriendSentPos = null;
+
     const demoRouteEndpoints = {
       pomorie: { start: [42.5122, 27.4320], end: [42.6520, 27.6980] },
       trakia: { start: [42.6480, 23.4350], end: [42.2480, 24.7560] },
       sofia: { start: [42.6285, 23.3610], end: [42.6390, 23.4620] }
     };
+
+    function sanitizeRoomKey(raw) {
+      return String(raw || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-zа-я0-9_-]/gi, '')
+        .slice(0, 24);
+    }
+
+    function updateShareButtonUI() {
+      const btn = document.getElementById('btnShareLoc');
+      if (!btn) return;
+      btn.textContent = shareLocEnabled ? `👥 ${shareRoomCode}` : '👥 Приятели: ИЗКЛ';
+      btn.style.borderColor = shareLocEnabled ? '#34d399' : '#475569';
+      btn.style.color = shareLocEnabled ? '#34d399' : '#f8fafc';
+    }
+
+    function clearFriendMarkers() {
+      Object.values(friendMarkers).forEach(m => m.remove());
+      friendMarkers = {};
+    }
+
+    async function removeMySharedLocation() {
+      const base = getCleanDbUrl();
+      const room = sanitizeRoomKey(shareRoomCode);
+      if (!base || !room) return;
+      try {
+        fetch(`${base}/bg_radar_friends/${room}/${SESSION_ID}.json`, {
+          method: 'DELETE',
+          keepalive: true
+        }).catch(() => {});
+      } catch (e) {}
+    }
+
+    async function toggleFriendShare() {
+      if (shareLocEnabled) {
+        shareLocEnabled = false;
+        localStorage.setItem('bg_radar_share_enabled', '0');
+        updateShareButtonUI();
+        await removeMySharedLocation();
+        clearFriendMarkers();
+        return;
+      }
+
+      const nickInput = prompt('Твоето име / прякор на картата:', shareNickname || 'Мишо');
+      if (!nickInput || !nickInput.trim()) return;
+
+      const roomInput = prompt('Общ код на групата (въведете същия код и при приятеля):', shareRoomCode || 'test123');
+      const cleanRoom = sanitizeRoomKey(roomInput);
+      if (!cleanRoom) {
+        alert('Въведи валиден код (букви или цифри).');
+        return;
+      }
+
+      shareNickname = nickInput.trim().slice(0, 18);
+      shareRoomCode = cleanRoom;
+      shareLocEnabled = true;
+
+      localStorage.setItem('bg_radar_share_nick', shareNickname);
+      localStorage.setItem('bg_radar_share_room', shareRoomCode);
+      localStorage.setItem('bg_radar_share_enabled', '1');
+
+      updateShareButtonUI();
+      await pushMyLocationToRoom(true);
+      await syncFriendsFromRoom();
+    }
+
+    async function pushMyLocationToRoom(force = false) {
+      if (!shareLocEnabled) return;
+      const base = getCleanDbUrl();
+      const room = sanitizeRoomKey(shareRoomCode);
+      if (!base || !room) return;
+
+      const now = Date.now();
+      if (!force && (now - lastFriendPushTime) < 9000) return;
+
+      if (!force && lastFriendSentPos) {
+        const movedSinceLast = getDistanceMeters(
+          lastFriendSentPos.lat,
+          lastFriendSentPos.lng,
+          currentPos.lat,
+          currentPos.lng
+        );
+        if (movedSinceLast < 15) return;
+      }
+
+      lastFriendPushTime = now;
+      lastFriendSentPos = { lat: currentPos.lat, lng: currentPos.lng };
+
+      try {
+        await fetch(`${base}/bg_radar_friends/${room}/${SESSION_ID}.json`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            nick: shareNickname || 'Приятел',
+            lat: Number(currentPos.lat.toFixed(6)),
+            lng: Number(currentPos.lng.toFixed(6)),
+            speed: Math.round(currentSpeed || 0),
+            updatedAt: now
+          })
+        });
+      } catch (e) {}
+    }
+
+    async function syncFriendsFromRoom() {
+      if (!shareLocEnabled) {
+        clearFriendMarkers();
+        return;
+      }
+      const base = getCleanDbUrl();
+      const room = sanitizeRoomKey(shareRoomCode);
+      if (!base || !room) return;
+
+      try {
+        const res = await fetch(`${base}/bg_radar_friends/${room}.json`);
+        if (!res.ok) return;
+        const data = await res.json();
+        const now = Date.now();
+        const activeIds = new Set();
+
+        if (data && typeof data === 'object') {
+          for (const [sid, info] of Object.entries(data)) {
+            if (sid === SESSION_ID || !info) continue;
+            if ((now - (info.updatedAt || 0)) > 60000) continue;
+            if (typeof info.lat !== 'number' || typeof info.lng !== 'number') continue;
+
+            activeIds.add(sid);
+            const label = `${info.nick || 'Приятел'} • ${info.speed || 0} км/ч`;
+
+            if (friendMarkers[sid]) {
+              friendMarkers[sid].setLngLat([info.lng, info.lat]);
+              const badge = friendMarkers[sid].getElement().querySelector('.friend-badge');
+              if (badge) badge.textContent = label;
+            } else {
+              const el = document.createElement('div');
+              el.className = 'friend-marker';
+              el.innerHTML = `<div class="friend-badge">${label}</div><div class="friend-dot">🚘</div>`;
+              friendMarkers[sid] = new maplibregl.Marker({ element: el, anchor: 'bottom' })
+                .setLngLat([info.lng, info.lat])
+                .addTo(map);
+            }
+          }
+        }
+
+        for (const sid of Object.keys(friendMarkers)) {
+          if (!activeIds.has(sid)) {
+            friendMarkers[sid].remove();
+            delete friendMarkers[sid];
+          }
+        }
+      } catch (e) {}
+    }
 
     function createUniqueSignalId() {
       return Date.now() * 1000 + Math.floor(Math.random() * 1000);
@@ -1361,6 +1554,7 @@
     function initMap() {
       syncViewportHeight();
       updateVoiceGenderButton();
+      updateShareButtonUI();
       if ('speechSynthesis' in window && typeof window.speechSynthesis.getVoices === 'function') {
         window.speechSynthesis.getVoices();
         window.speechSynthesis.onvoiceschanged = () => {
@@ -1438,8 +1632,19 @@
       setInterval(syncLiveSignalsFromCloud, 15000);
       refreshOnlineUsersCount();
       setInterval(refreshOnlineUsersCount, 25000);
-      window.addEventListener('beforeunload', () => sendOnlineHeartbeat(true));
-      window.addEventListener('pagehide', () => sendOnlineHeartbeat(true));
+      if (shareLocEnabled) {
+        pushMyLocationToRoom(true);
+        syncFriendsFromRoom();
+      }
+      setInterval(syncFriendsFromRoom, 8000);
+      window.addEventListener('beforeunload', () => {
+        sendOnlineHeartbeat(true);
+        removeMySharedLocation();
+      });
+      window.addEventListener('pagehide', () => {
+        sendOnlineHeartbeat(true);
+        removeMySharedLocation();
+      });
       toggleGps(true);
     }
 
@@ -1449,6 +1654,10 @@
         requestWakeLock();
         loadAvgSpeedSections();
         refreshOnlineUsersCount();
+        if (shareLocEnabled) {
+          pushMyLocationToRoom(true);
+          syncFriendsFromRoom();
+        }
         if (gpsWatchId !== null && navigator.geolocation) {
           navigator.geolocation.getCurrentPosition(
             (pos) => {
@@ -1463,6 +1672,7 @@
         }
       } else {
         sendOnlineHeartbeat(true);
+        removeMySharedLocation();
       }
     });
 
@@ -1843,6 +2053,7 @@
       speedEl.textContent = currentSpeed;
 
       updateAvgTracker(lat, lng);
+      pushMyLocationToRoom(false);
 
       const routePoly = (Array.isArray(activeRouteCoords) && activeRouteCoords.length >= 2)
         ? activeRouteCoords
