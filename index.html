@@ -185,6 +185,8 @@
       background: rgba(15, 23, 42, 0.92); color: #f8fafc; border: 1px solid #475569;
       padding: 6px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; cursor: pointer;
     }
+    .btn-fullscreen { display: none; color: #34d399; border-color: #34d399; }
+    .btn-fullscreen.active { background: #059669; color: #fff; border-color: #a7f3d0; }
     .btn-3d { color: #a78bfa; border-color: #a78bfa; }
     .btn-3d.active { background: #5b21b6; color: #fff; border-color: #c4b5fd; }
     .btn-recenter { color: #38bdf8; border-color: #38bdf8; }
@@ -192,6 +194,10 @@
     .btn-add {
       background: #ef4444; color: #fff; border: none; padding: 10px 16px; border-radius: 999px;
       font-size: 13px; font-weight: 800; box-shadow: 0 6px 20px rgba(239, 68, 68, 0.5); cursor: pointer;
+    }
+
+    @media (orientation: landscape) {
+      .btn-fullscreen { display: inline-flex; align-items: center; gap: 4px; }
     }
 
     @media (orientation: landscape) and (max-height: 540px) {
@@ -346,6 +352,7 @@
     </div>
     <div class="right-actions">
       <div class="mini-row">
+        <button id="btnFullscreen" class="btn-small-pill btn-fullscreen" onclick="toggleFullscreen()">⛶ Цял екран</button>
         <button id="btn3D" class="btn-small-pill btn-3d active" onclick="toggle3D()">🧊 3D</button>
         <button id="btnTheme" class="btn-small-pill" onclick="toggleNightMode()">🌙 Нощ</button>
         <button id="btnRecenter" class="btn-small-pill btn-recenter following" onclick="recenterMap()">🎯 Следи</button>
@@ -558,10 +565,44 @@
       ]
     };
 
+    function isFullscreenActive() {
+      return !!(document.fullscreenElement || document.webkitFullscreenElement);
+    }
+
+    function updateFullscreenButton() {
+      const btn = document.getElementById('btnFullscreen');
+      if (!btn) return;
+      const active = isFullscreenActive();
+      btn.classList.toggle('active', active);
+      btn.textContent = active ? '🗗 Изход' : '⛶ Цял екран';
+    }
+
+    async function toggleFullscreen() {
+      try {
+        if (!isFullscreenActive()) {
+          const el = document.documentElement;
+          if (el.requestFullscreen) {
+            await el.requestFullscreen();
+          } else if (el.webkitRequestFullscreen) {
+            await el.webkitRequestFullscreen();
+          }
+        } else {
+          if (document.exitFullscreen) {
+            await document.exitFullscreen();
+          } else if (document.webkitExitFullscreen) {
+            await document.webkitExitFullscreen();
+          }
+        }
+      } catch (e) {}
+      updateFullscreenButton();
+      syncViewportHeight();
+    }
+
     function syncViewportHeight() {
       const h = window.innerHeight || document.documentElement.clientHeight;
       document.documentElement.style.height = `${h}px`;
       document.body.style.height = `${h}px`;
+      updateFullscreenButton();
       if (tapPopup) {
         tapPopup.remove();
         tapPopup = null;
@@ -1001,6 +1042,8 @@
 
       window.addEventListener('resize', syncViewportHeight);
       window.addEventListener('orientationchange', syncViewportHeight);
+      document.addEventListener('fullscreenchange', syncViewportHeight);
+      document.addEventListener('webkitfullscreenchange', syncViewportHeight);
 
       map = new maplibregl.Map({
         container: 'map',
