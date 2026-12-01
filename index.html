@@ -1013,7 +1013,7 @@
       wrap.innerHTML = `
         <div id="carArrowInner" class="car-arrow-inner" style="transform: rotate(0deg);">
           <svg width="38" height="38" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <polygon points="32,5 53,55 32,43 11,55" fill="#06b6d4" stroke="#ffffff" stroke-width="4.5" stroke-linejoin="round"/>
+            <path d="M32 6L52 54L32 42L12 54L32 6Z" fill="#06b6d4" stroke="#ffffff" stroke-width="4.5" stroke-linejoin="round"/>
           </svg>
         </div>
       `;
@@ -1111,8 +1111,8 @@
       carMarker = new maplibregl.Marker({
         element: createCarElement(),
         anchor: 'center',
-        pitchAlignment: 'map',
-        rotationAlignment: 'map'
+        pitchAlignment: 'viewport',
+        rotationAlignment: 'viewport'
       })
         .setLngLat([currentPos.lng, currentPos.lat])
         .addTo(map);
