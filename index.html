@@ -149,6 +149,10 @@
       background: linear-gradient(135deg, #1e3a8a, #1d4ed8); border-color: #93c5fd;
       box-shadow: 0 10px 30px rgba(37, 99, 235, 0.55);
     }
+    .alert-banner.hazard-alert {
+      background: linear-gradient(135deg, #92400e, #d97706); border-color: #fde68a;
+      box-shadow: 0 10px 30px rgba(217, 119, 6, 0.55);
+    }
     .alert-banner.visible { display: flex; }
     .speed-sign {
       width: 54px; height: 54px; border-radius: 50%; background: #fff; border: 6px solid #dc2626;
@@ -157,13 +161,18 @@
     .alert-banner.police-alert .speed-sign {
       border-color: #2563eb; font-size: 24px;
     }
+    .alert-banner.hazard-alert .speed-sign {
+      border-color: #d97706; font-size: 24px;
+    }
     .alert-info { flex: 1; padding: 0 10px; }
     .alert-title { font-size: 15px; font-weight: 800; text-transform: uppercase; }
     .alert-desc { font-size: 12px; color: #fee2e2; margin-top: 2px; }
     .alert-banner.police-alert .alert-desc { color: #dbeafe; }
+    .alert-banner.hazard-alert .alert-desc { color: #fef3c7; }
     .alert-dist { font-size: 22px; font-weight: 900; text-align: right; white-space: nowrap; }
     .alert-dist span { display: block; font-size: 11px; font-weight: 600; color: #fecaca; }
     .alert-banner.police-alert .alert-dist span { color: #bfdbfe; }
+    .alert-banner.hazard-alert .alert-dist span { color: #fde68a; }
 
     .sim-controls {
       position: absolute; top: 50px; left: 10px; right: 10px; z-index: 999;
@@ -185,6 +194,30 @@
       position: absolute; bottom: 12px; left: 12px; right: 12px; z-index: 1000;
       display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; pointer-events: none;
     }
+    .hud-gauges {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .hud-limit-sign {
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 5px solid #dc2626;
+      color: #0f172a;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
+      font-weight: 900;
+      line-height: 1;
+    }
+    .hud-limit-val { font-size: 17px; }
+    .hud-limit-sub { font-size: 8px; color: #475569; margin-top: 1px; letter-spacing: 0.3px; }
     .speedometer {
       pointer-events: auto; width: 86px; height: 86px; border-radius: 50%;
       background: rgba(15, 23, 42, 0.95); border: 3px solid #38bdf8;
@@ -211,6 +244,26 @@
       background: #ef4444; color: #fff; border: none; padding: 10px 16px; border-radius: 999px;
       font-size: 13px; font-weight: 800; box-shadow: 0 6px 20px rgba(239, 68, 68, 0.5); cursor: pointer;
     }
+    .quick-report-row {
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    .btn-quick {
+      background: rgba(15, 23, 42, 0.92);
+      color: #f8fafc;
+      border: 1px solid rgba(148, 163, 184, 0.45);
+      padding: 5px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+    }
+    .btn-quick.police { border-color: #60a5fa; color: #bfdbfe; }
+    .btn-quick.hazard { border-color: #fbbf24; color: #fde68a; }
+    .btn-quick.traffic { border-color: #fb923c; color: #fed7aa; }
 
     @media (orientation: landscape) {
       .btn-fullscreen { display: inline-flex; align-items: center; gap: 4px; }
@@ -237,12 +290,17 @@
       .route-stats { font-size: 12px; }
       .route-maneuver { font-size: 11px; margin-top: 1px; }
       .btn-clear-route { padding: 4px 9px; font-size: 11px; }
+      .hud-limit-sign {
+        width: 42px;
+        height: 42px;
+      }
+      .hud-limit-val { font-size: 14px; }
       .speedometer {
         width: 64px;
         height: 64px;
       }
       .speed-val { font-size: 20px; }
-      .btn-small-pill { padding: 5px 8px; font-size: 10px; }
+      .btn-small-pill, .btn-quick { padding: 4px 8px; font-size: 10px; }
       .btn-add { padding: 7px 12px; font-size: 11px; }
       .bottom-bar { bottom: 8px; left: 10px; right: 10px; }
     }
@@ -272,6 +330,8 @@
     }
     .cam-marker.section { background: #7c3aed; }
     .cam-marker.police { background: #2563eb; font-size: 16px; }
+    .cam-marker.hazard { background: #d97706; font-size: 16px; }
+    .cam-marker.traffic { background: #ea580c; font-size: 16px; }
 
     .car-arrow-wrap {
       width: 56px; height: 56px; border-radius: 50%;
@@ -342,7 +402,7 @@
   <div id="avgSpeedBar" class="avg-speed-bar">
     <div>
       <div id="avgMainText" class="avg-main">Средна скорост: -- км/ч (Лимит --)</div>
-      <div id="avgSubText" class="avg-sub">Изминато: 0.00 км • Време: 0:00</div>
+      <div id="avgSubText" class="avg-sub">Изминато: 0.00 км • Време: 0:00 • Прогноза: --</div>
     </div>
     <button class="btn-avg-stop" onclick="stopAvgTracker()">Край</button>
   </div>
@@ -369,11 +429,22 @@
   <div id="map"></div>
 
   <div class="bottom-bar">
-    <div id="speedometer" class="speedometer">
-      <div id="speedVal" class="speed-val">0</div>
-      <div class="speed-unit">КМ/Ч</div>
+    <div class="hud-gauges">
+      <div id="hudLimitSign" class="hud-limit-sign" title="Текущ лимит на скоростта">
+        <span id="hudLimitVal" class="hud-limit-val">--</span>
+        <span class="hud-limit-sub">ЛИМИТ</span>
+      </div>
+      <div id="speedometer" class="speedometer">
+        <div id="speedVal" class="speed-val">0</div>
+        <div class="speed-unit">КМ/Ч</div>
+      </div>
     </div>
     <div class="right-actions">
+      <div class="quick-report-row">
+        <button class="btn-quick police" onclick="quickReportSignal('police', 'Полицейски патрул')">🚓 Полиция</button>
+        <button class="btn-quick hazard" onclick="quickReportSignal('hazard', 'Опасност / Ремонт на пътя')">🚧 Опасност</button>
+        <button class="btn-quick traffic" onclick="quickReportSignal('traffic', 'Задръстване / Бавен трафик')">🚗 Трафик</button>
+      </div>
       <div class="mini-row">
         <button id="btnFullscreen" class="btn-small-pill btn-fullscreen" onclick="toggleFullscreen()">⛶ Цял екран</button>
         <button id="btn3D" class="btn-small-pill btn-3d active" onclick="toggle3D()">🧊 3D</button>
@@ -385,7 +456,7 @@
         <button id="btnVoiceTest" class="btn-small-pill" onclick="testVoice()">▶ Проба</button>
         <button id="btnSound" class="btn-small-pill" onclick="toggleSound()">🔊 Звук: ВКЛ</button>
       </div>
-      <button class="btn-add" onclick="openAddModal()">+ Добави камера</button>
+      <button class="btn-add" onclick="openAddModal()">+ Добави сигнал</button>
     </div>
   </div>
 
@@ -396,6 +467,8 @@
         <label>Тип сигнал</label>
         <select id="newType" onchange="toggleLimitField()">
           <option value="police">🚓 Полиция / Патрул</option>
+          <option value="hazard">🚧 Опасност / Ремонт</option>
+          <option value="traffic">🚗 Задръстване / Трафик</option>
           <option value="fixed">Стационарна камера</option>
           <option value="section">Секционен контрол (Средна скорост)</option>
         </select>
@@ -441,10 +514,11 @@
       });
     }
 
-    const STORAGE_CAMS_KEY = 'bg_radar_cams_v12';
+    const STORAGE_CAMS_KEY = 'bg_radar_cams_v13';
     const STORAGE_SECTIONS_KEY = 'bg_radar_sections_v1';
     const FIREBASE_DB_URL = 'https://bg-radar-default-rtdb.europe-west1.firebasedatabase.app';
-    const POLICE_TTL_MS = 2 * 60 * 60 * 1000;
+    const TEMPORARY_SIGNAL_TYPES = new Set(['police', 'hazard', 'traffic']);
+    const TEMP_SIGNAL_TTL_MS = 2 * 60 * 60 * 1000;
     const REROUTE_DIST_THRESHOLD_M = 35;
     const REROUTE_COOLDOWN_MS = 2500;
 
@@ -528,7 +602,7 @@
       { id: 66, lat: 42.6760, lng: 23.3180, type: 'fixed', limit: 50, desc: 'София – бул. „Черни връх“, Лозенец', votes: 42 }
     ];
 
-    let cameras = pruneExpiredPolice(JSON.parse(localStorage.getItem(STORAGE_CAMS_KEY)) || defaultCameras);
+    let cameras = pruneExpiredSignals(JSON.parse(localStorage.getItem(STORAGE_CAMS_KEY)) || defaultCameras);
     let map, carMarker, destMarker, tapPopup;
     let camMarkers = [];
     let currentPos = { lat: 42.5585, lng: 27.6415 };
@@ -536,6 +610,7 @@
     let prevPosTime = 0;
     let currentHeading = 0;
     let currentSpeed = 0;
+    let currentRoadLimit = null;
     let is3D = true;
     let followMode = true;
     let gpsWatchId = null;
@@ -552,6 +627,7 @@
     let lastBeepTime = 0;
     let lastSpokenKey = '';
     let lastSpokenTime = 0;
+    let lastOverspeedVoiceTime = 0;
     let audioCtx = null;
     let activeDest = null;
     let availableRoutes = [];
@@ -653,11 +729,27 @@
       }
 
       const best = findClosestOnPolyline(cam.lat, cam.lng, coords);
-      if (best && best.distMeters <= 250) {
+      if (best && best.distMeters <= 95) {
         return { lat: best.lat, lng: best.lng, snapped: true };
       }
 
       return { lat: cam.lat, lng: cam.lng, snapped: false };
+    }
+
+    function updateHudLimitDisplay(limitKmh) {
+      const signEl = document.getElementById('hudLimitSign');
+      const valEl = document.getElementById('hudLimitVal');
+      if (!signEl || !valEl) return;
+
+      if (typeof limitKmh === 'number' && limitKmh > 0) {
+        currentRoadLimit = limitKmh;
+        valEl.textContent = limitKmh;
+        signEl.style.opacity = '1';
+      } else {
+        currentRoadLimit = null;
+        valEl.textContent = '--';
+        signEl.style.opacity = '0.85';
+      }
     }
 
     function applySectionsList(list) {
@@ -786,12 +878,12 @@
       return (FIREBASE_DB_URL || '').trim().replace(/\/+$/, '');
     }
 
-    function pruneExpiredPolice(list) {
+    function pruneExpiredSignals(list) {
       const now = Date.now();
       return (list || []).filter(c => {
-        if (c.type !== 'police') return true;
+        if (!TEMPORARY_SIGNAL_TYPES.has(c.type)) return true;
         const ts = c.updatedAt || c.createdAt || c.id || now;
-        return (now - ts) < POLICE_TTL_MS;
+        return (now - ts) < TEMP_SIGNAL_TTL_MS;
       });
     }
 
@@ -833,15 +925,15 @@
         updateLiveStatusBadge('• Онлайн', '#34d399');
 
         const cloudItems = data && typeof data === 'object' ? Object.values(data) : [];
-        const validCloudPolice = pruneExpiredPolice(cloudItems).filter(c => c.type === 'police');
-        const cloudPoliceIds = new Set(validCloudPolice.map(c => c.id));
+        const validCloudTemp = pruneExpiredSignals(cloudItems).filter(c => TEMPORARY_SIGNAL_TYPES.has(c.type));
+        const cloudTempIds = new Set(validCloudTemp.map(c => c.id));
 
         cameras = cameras.filter(c => {
-          if (c.type !== 'police') return true;
-          return cloudPoliceIds.has(c.id);
+          if (!TEMPORARY_SIGNAL_TYPES.has(c.type)) return true;
+          return cloudTempIds.has(c.id);
         });
 
-        for (const cp of validCloudPolice) {
+        for (const cp of validCloudTemp) {
           const existingIdx = cameras.findIndex(c => c.id === cp.id);
           if (existingIdx === -1) {
             cameras.push(cp);
@@ -850,7 +942,7 @@
           }
         }
 
-        cameras = pruneExpiredPolice(cameras);
+        cameras = pruneExpiredSignals(cameras);
         saveCamsStorage();
         renderCameras();
       } catch (e) {
@@ -1343,32 +1435,38 @@
 
     function getMarkerLabel(cam) {
       if (cam.type === 'police') return '🚓';
+      if (cam.type === 'hazard') return '🚧';
+      if (cam.type === 'traffic') return '🚗';
       return cam.limit;
     }
 
     function getTypeTitle(cam) {
       if (cam.type === 'police') return 'Полиция / Патрул';
+      if (cam.type === 'hazard') return 'Опасност / Ремонт';
+      if (cam.type === 'traffic') return 'Задръстване / Трафик';
       if (cam.type === 'section') return 'Секционен контрол';
       return 'Стационарна камера';
     }
 
     function renderCameras() {
-      cameras = pruneExpiredPolice(cameras);
+      cameras = pruneExpiredSignals(cameras);
       camMarkers.forEach(m => m.remove());
       camMarkers = [];
       document.getElementById('camCount').textContent = `(${cameras.length})`;
 
       cameras.forEach(cam => {
         const el = document.createElement('div');
-        el.className = cam.type === 'police'
-          ? 'cam-marker police'
-          : (cam.type === 'section' ? 'cam-marker section' : 'cam-marker');
+        const cls = cam.type === 'police' ? 'police'
+          : (cam.type === 'hazard' ? 'hazard'
+          : (cam.type === 'traffic' ? 'traffic'
+          : (cam.type === 'section' ? 'section' : '')));
+        el.className = cls ? `cam-marker ${cls}` : 'cam-marker';
         el.textContent = getMarkerLabel(cam);
 
         const typeLabel = getTypeTitle(cam);
-        const limitPart = cam.type === 'police' ? '' : ` (${cam.limit} км/ч)`;
-        const removePoliceBtn = cam.type === 'police'
-          ? `<button class="vote-btn vote-remove" onclick="removeCam(${cam.id})">🗑️ Махни патрула</button>`
+        const limitPart = (cam.type === 'fixed' || cam.type === 'section') ? ` (${cam.limit} км/ч)` : '';
+        const removeTempBtn = TEMPORARY_SIGNAL_TYPES.has(cam.type)
+          ? `<button class="vote-btn vote-remove" onclick="removeCam(${cam.id})">🗑️ Махни сигнала</button>`
           : '';
 
         const popupHtml = `
@@ -1379,7 +1477,7 @@
             <div class="vote-row">
               <button class="vote-btn vote-yes" onclick="voteCam(${cam.id}, 1)">👍 Има го</button>
               <button class="vote-btn vote-no" onclick="voteCam(${cam.id}, -1)">👎 Няма го</button>
-              ${removePoliceBtn}
+              ${removeTempBtn}
             </div>
           </div>
         `;
@@ -1403,13 +1501,14 @@
       const targetCam = cameras.find(c => c.id === id);
       cameras = cameras.filter(c => c.id !== id);
       saveCamsStorage();
-      if (targetCam && targetCam.type === 'police') {
+      if (targetCam && TEMPORARY_SIGNAL_TYPES.has(targetCam.type)) {
         pushLiveSignalToCloud(targetCam, true);
       }
       if (lastAlertCamId === id) {
         lastAlertCamId = null;
         document.getElementById('alertBanner').classList.remove('visible');
         document.getElementById('alertBanner').classList.remove('police-alert');
+        document.getElementById('alertBanner').classList.remove('hazard-alert');
       }
       renderCameras();
       closeAllPopups();
@@ -1419,7 +1518,7 @@
       const idx = cameras.findIndex(c => c.id === id);
       if (idx === -1) return;
       cameras[idx].votes += delta;
-      if (delta > 0 && cameras[idx].type === 'police') {
+      if (delta > 0 && TEMPORARY_SIGNAL_TYPES.has(cameras[idx].type)) {
         cameras[idx].updatedAt = Date.now();
       }
       const deleted = cameras[idx].votes <= -3;
@@ -1428,7 +1527,7 @@
         cameras.splice(idx, 1);
       }
       saveCamsStorage();
-      if (itemRef && itemRef.type === 'police') {
+      if (itemRef && TEMPORARY_SIGNAL_TYPES.has(itemRef.type)) {
         pushLiveSignalToCloud(itemRef, deleted);
       }
       renderCameras();
@@ -1468,12 +1567,17 @@
     }
 
     function startAvgTracker(cam) {
+      const totalSectionMeters = (typeof cam.endLat === 'number' && typeof cam.endLng === 'number')
+        ? getDistanceMeters(currentPos.lat, currentPos.lng, cam.endLat, cam.endLng)
+        : null;
+
       avgSection = {
         id: cam.id,
         limit: cam.limit,
         desc: cam.desc,
         endLat: typeof cam.endLat === 'number' ? cam.endLat : null,
         endLng: typeof cam.endLng === 'number' ? cam.endLng : null,
+        totalSectionMeters: (totalSectionMeters && totalSectionMeters > 100) ? totalSectionMeters : null,
         startTime: Date.now(),
         distanceMeters: 0,
         lastLat: currentPos.lat,
@@ -1504,6 +1608,18 @@
       const hours = elapsedSec / 3600;
       const avgKmh = km > 0.02 ? Math.round(km / hours) : Math.round(currentSpeed);
 
+      let forecastText = '';
+      if (typeof avgSection.endLat === 'number' && typeof avgSection.endLng === 'number') {
+        const remMeters = Math.max(0, getDistanceMeters(lat, lng, avgSection.endLat, avgSection.endLng));
+        const estTotalMeters = avgSection.distanceMeters + remMeters;
+        if (estTotalMeters > 50 && currentSpeed > 5) {
+          const remHours = (remMeters / 1000) / currentSpeed;
+          const totalHours = hours + remHours;
+          const projKmh = Math.round((estTotalMeters / 1000) / Math.max(0.0001, totalHours));
+          forecastText = ` • Прогноза: ~${projKmh} км/ч`;
+        }
+      }
+
       const mins = Math.floor(elapsedSec / 60);
       const secs = elapsedSec % 60;
       const timeStr = `${mins}:${secs < 10 ? '0' : ''}${secs}`;
@@ -1513,9 +1629,9 @@
       bar.classList.toggle('over', isOver);
 
       document.getElementById('avgMainText').textContent = `Средна скорост: ${avgKmh} км/ч (Лимит ${avgSection.limit})`;
-      document.getElementById('avgSubText').textContent = `Изминато: ${km.toFixed(2)} км • Време: ${timeStr}`;
+      document.getElementById('avgSubText').textContent = `Изминато: ${km.toFixed(2)} км • Време: ${timeStr}${forecastText}`;
 
-      if (isOver && (Date.now() - lastAvgWarnTime) > 12000) {
+      if (isOver && (Date.now() - lastAvgWarnTime) > 10000) {
         lastAvgWarnTime = Date.now();
         speakBg(`Внимание, средната скорост е ${avgKmh} километра в час при лимит ${avgSection.limit}.`);
       }
@@ -1620,6 +1736,13 @@
 
       updateAvgTracker(lat, lng);
 
+      const routePoly = (Array.isArray(activeRouteCoords) && activeRouteCoords.length >= 2)
+        ? activeRouteCoords
+        : (availableRoutes?.[selectedRouteIdx]?.geometry?.coordinates || null);
+      const closestOnRoute = Array.isArray(routePoly) && routePoly.length >= 2
+        ? findClosestOnPolyline(lat, lng, routePoly)
+        : null;
+
       if (activeDest) {
         const remMeters = getDistanceMeters(lat, lng, activeDest.lat, activeDest.lng);
         const remKm = (remMeters / 1000).toFixed(1);
@@ -1629,9 +1752,8 @@
           speakBg('Пристигнахте в крайната точка.', true, 'arrive');
           clearRoute();
         } else {
-          if (!simInterval && Array.isArray(activeRouteCoords) && activeRouteCoords.length >= 2) {
-            const closest = findClosestOnPolyline(lat, lng, activeRouteCoords);
-            if (closest && closest.distMeters > REROUTE_DIST_THRESHOLD_M) {
+          if (!simInterval && closestOnRoute) {
+            if (closestOnRoute.distMeters > REROUTE_DIST_THRESHOLD_M) {
               recalculateActiveRoute(lat, lng);
             } else {
               trimRouteBehindPosition(lat, lng);
@@ -1669,9 +1791,13 @@
         const d = getDistanceMeters(lat, lng, effCam.lat, effCam.lng);
         if (d > 700) return;
 
-        if (isMovingFast && d > 80) {
+        if (closestOnRoute && closestOnRoute.distMeters <= 40 && !effCam.snapped) {
+          return;
+        }
+
+        if (isMovingFast && d > 75 && !effCam.snapped) {
           const bearingToCam = calculateBearing(lat, lng, effCam.lat, effCam.lng);
-          if (angleDiff(currentHeading, bearingToCam) > 75) return;
+          if (angleDiff(currentHeading, bearingToCam) > 55) return;
         }
 
         if (d < minDist) {
@@ -1683,15 +1809,24 @@
       const banner = document.getElementById('alertBanner');
       if (nearest && minDist <= 700) {
         const isPolice = nearest.type === 'police';
-        const isOver = !isPolice && (currentSpeed > nearest.limit);
+        const isHazard = nearest.type === 'hazard' || nearest.type === 'traffic';
+        const hasLimit = (nearest.type === 'fixed' || nearest.type === 'section') && typeof nearest.limit === 'number' && nearest.limit > 0;
+        const isOver = hasLimit && (currentSpeed > nearest.limit);
+
+        updateHudLimitDisplay(hasLimit ? nearest.limit : null);
 
         banner.classList.add('visible');
         banner.classList.toggle('police-alert', isPolice);
+        banner.classList.toggle('hazard-alert', !isPolice && isHazard);
 
-        document.getElementById('alertLimit').textContent = isPolice ? '🚓' : nearest.limit;
+        document.getElementById('alertLimit').textContent = isPolice ? '🚓'
+          : (nearest.type === 'hazard' ? '🚧'
+          : (nearest.type === 'traffic' ? '🚗' : nearest.limit));
         document.getElementById('alertTitle').textContent = isPolice
           ? 'ПОЛИЦИЯ НАПРЕД'
-          : (nearest.type === 'section' ? 'СЕКЦИОНЕН КОНТРОЛ' : 'КАМЕРА ЗА СКОРОСТ');
+          : (nearest.type === 'hazard' ? 'ОПАСНОСТ НА ПЪТЯ'
+          : (nearest.type === 'traffic' ? 'ЗАДРЪСТВАНЕ НАПРЕД'
+          : (nearest.type === 'section' ? 'СЕКЦИОНЕН КОНТРОЛ' : 'КАМЕРА ЗА СКОРОСТ')));
         document.getElementById('alertDesc').textContent = nearest.desc;
         document.getElementById('alertMeters').textContent = Math.round(minDist);
 
@@ -1703,6 +1838,10 @@
           lastAlertCamId = nearest.id;
           if (isPolice) {
             speakBg('Внимание, полицейски патрул напред.', false, 'police');
+          } else if (nearest.type === 'hazard') {
+            speakBg('Внимание, опасност или ремонт на пътя напред.', false);
+          } else if (nearest.type === 'traffic') {
+            speakBg('Внимание, задръстване напред.', false);
           } else {
             const kind = nearest.type === 'section' ? 'зона за средна скорост' : 'камера за скорост';
             const clip = nearest.type === 'section' ? 'avg_speed' : 'speed_cam';
@@ -1710,13 +1849,22 @@
           }
         }
 
-        if (isOver) speedBox.classList.add('overspeed');
-        else speedBox.classList.remove('overspeed');
+        if (isOver) {
+          speedBox.classList.add('overspeed');
+          if (minDist <= 450 && (now - lastOverspeedVoiceTime) > 9000) {
+            lastOverspeedVoiceTime = now;
+            speakBg(`Намалете скоростта, ограничението е ${nearest.limit} километра в час.`, true);
+          }
+        } else {
+          speedBox.classList.remove('overspeed');
+        }
 
         playBeep(isOver);
       } else {
+        updateHudLimitDisplay(null);
         banner.classList.remove('visible');
         banner.classList.remove('police-alert');
+        banner.classList.remove('hazard-alert');
         speedBox.classList.remove('overspeed');
         lastAlertCamId = null;
       }
@@ -2199,7 +2347,7 @@
 
     function toggleLimitField() {
       const type = document.getElementById('newType').value;
-      document.getElementById('limitGroup').style.display = (type === 'police') ? 'none' : 'block';
+      document.getElementById('limitGroup').style.display = (type === 'fixed' || type === 'section') ? 'block' : 'none';
     }
 
     function openAddModal() {
@@ -2209,10 +2357,35 @@
 
     function closeAddModal() { document.getElementById('addModal').classList.remove('visible'); }
 
+    function quickReportSignal(type, defaultDesc) {
+      const now = Date.now();
+      const newCam = {
+        id: now,
+        lat: Number(currentPos.lat.toFixed(6)),
+        lng: Number(currentPos.lng.toFixed(6)),
+        type,
+        limit: 0,
+        desc: defaultDesc,
+        votes: 1,
+        createdAt: now,
+        updatedAt: now
+      };
+      cameras.push(newCam);
+      saveCamsStorage();
+      if (TEMPORARY_SIGNAL_TYPES.has(type)) {
+        pushLiveSignalToCloud(newCam, false);
+      }
+      renderCameras();
+      speakBg(`Сигналът ${defaultDesc} е добавен.`, true);
+    }
+
     function saveNewCamera() {
       const type = document.getElementById('newType').value;
-      const limit = type === 'police' ? 0 : parseInt(document.getElementById('newLimit').value, 10);
-      const defaultDesc = type === 'police' ? 'Полицейски патрул' : 'Добавена от потребител';
+      const hasLimit = (type === 'fixed' || type === 'section');
+      const limit = hasLimit ? parseInt(document.getElementById('newLimit').value, 10) : 0;
+      const defaultDesc = type === 'police' ? 'Полицейски патрул'
+        : (type === 'hazard' ? 'Опасност / Ремонт на пътя'
+        : (type === 'traffic' ? 'Задръстване / Бавен трафик' : 'Добавена от потребител'));
       const desc = document.getElementById('newDesc').value.trim() || defaultDesc;
       const posMode = document.getElementById('newPosMode').value;
 
@@ -2233,7 +2406,7 @@
 
       cameras.push(newCam);
       saveCamsStorage();
-      if (type === 'police') {
+      if (TEMPORARY_SIGNAL_TYPES.has(type)) {
         pushLiveSignalToCloud(newCam, false);
       }
       renderCameras();
