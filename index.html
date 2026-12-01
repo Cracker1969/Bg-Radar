@@ -514,13 +514,14 @@
       });
     }
 
-    const STORAGE_CAMS_KEY = 'bg_radar_cams_v13';
+    const STORAGE_CAMS_KEY = 'bg_radar_cams_v14';
     const STORAGE_SECTIONS_KEY = 'bg_radar_sections_v1';
     const FIREBASE_DB_URL = 'https://bg-radar-default-rtdb.europe-west1.firebasedatabase.app';
     const TEMPORARY_SIGNAL_TYPES = new Set(['police', 'hazard', 'traffic']);
     const TEMP_SIGNAL_TTL_MS = 2 * 60 * 60 * 1000;
     const REROUTE_DIST_THRESHOLD_M = 35;
     const REROUTE_COOLDOWN_MS = 2500;
+    const COMPLETED_SECTION_COOLDOWN_MS = 10 * 60 * 1000;
 
     const AUDIO_CLIPS = {
       turn_left: 'turn_left.mp3',
@@ -641,12 +642,17 @@
     let lastAlertCamId = null;
     let avgSection = null;
     let lastAvgWarnTime = 0;
+    const completedSectionsMap = new Map();
 
     const demoRouteEndpoints = {
       pomorie: { start: [42.5122, 27.4320], end: [42.6520, 27.6980] },
       trakia: { start: [42.6480, 23.4350], end: [42.2480, 24.7560] },
       sofia: { start: [42.6285, 23.3610], end: [42.6390, 23.4620] }
     };
+
+    function createUniqueSignalId() {
+      return Date.now() * 1000 + Math.floor(Math.random() * 1000);
+    }
 
     function normalizeAngle(deg) {
       return ((deg % 360) + 360) % 360;
@@ -729,14 +735,14 @@
       }
 
       const best = findClosestOnPolyline(cam.lat, cam.lng, coords);
-      if (best && best.distMeters <= 95) {
+      if (best && best.distMeters <= 55) {
         return { lat: best.lat, lng: best.lng, snapped: true };
       }
 
       return { lat: cam.lat, lng: cam.lng, snapped: false };
     }
 
-    function updateHudLimitDisplay(limitKmh) {
+    function updateHudLimitDisplay(limitKmh, keepPersistentZone = false) {
       const signEl = document.getElementById('hudLimitSign');
       const valEl = document.getElementById('hudLimitVal');
       if (!signEl || !valEl) return;
@@ -745,7 +751,7 @@
         currentRoadLimit = limitKmh;
         valEl.textContent = limitKmh;
         signEl.style.opacity = '1';
-      } else {
+      } else if (!keepPersistentZone) {
         currentRoadLimit = null;
         valEl.textContent = '--';
         signEl.style.opacity = '0.85';
@@ -1566,10 +1572,18 @@
       } catch (e) {}
     }
 
+    function isSectionRecentlyCompleted(secId) {
+      const doneAt = completedSectionsMap.get(secId);
+      if (!doneAt) return false;
+      if ((Date.now() - doneAt) < COMPLETED_SECTION_COOLDOWN_MS) {
+        return true;
+      }
+      completedSectionsMap.delete(secId);
+      return false;
+    }
+
     function startAvgTracker(cam) {
-      const totalSectionMeters = (typeof cam.endLat === 'number' && typeof cam.endLng === 'number')
-        ? getDistanceMeters(currentPos.lat, currentPos.lng, cam.endLat, cam.endLng)
-        : null;
+      if (isSectionRecentlyCompleted(cam.id)) return;
 
       avgSection = {
         id: cam.id,
@@ -1577,21 +1591,25 @@
         desc: cam.desc,
         endLat: typeof cam.endLat === 'number' ? cam.endLat : null,
         endLng: typeof cam.endLng === 'number' ? cam.endLng : null,
-        totalSectionMeters: (totalSectionMeters && totalSectionMeters > 100) ? totalSectionMeters : null,
         startTime: Date.now(),
         distanceMeters: 0,
         lastLat: currentPos.lat,
         lastLng: currentPos.lng
       };
+      updateHudLimitDisplay(cam.limit, true);
       document.getElementById('avgSpeedBar').classList.add('visible');
       updateAvgTracker(currentPos.lat, currentPos.lng);
     }
 
-    function stopAvgTracker() {
+    function stopAvgTracker(markCompleted = false) {
+      if (markCompleted && avgSection && avgSection.id != null) {
+        completedSectionsMap.set(avgSection.id, Date.now());
+      }
       avgSection = null;
       const bar = document.getElementById('avgSpeedBar');
       bar.classList.remove('visible');
       bar.classList.remove('over');
+      updateHudLimitDisplay(null, false);
     }
 
     function updateAvgTracker(lat, lng) {
@@ -1608,14 +1626,17 @@
       const hours = elapsedSec / 3600;
       const avgKmh = km > 0.02 ? Math.round(km / hours) : Math.round(currentSpeed);
 
+      updateHudLimitDisplay(avgSection.limit, true);
+
       let forecastText = '';
       if (typeof avgSection.endLat === 'number' && typeof avgSection.endLng === 'number') {
         const remMeters = Math.max(0, getDistanceMeters(lat, lng, avgSection.endLat, avgSection.endLng));
-        const estTotalMeters = avgSection.distanceMeters + remMeters;
-        if (estTotalMeters > 50 && currentSpeed > 5) {
-          const remHours = (remMeters / 1000) / currentSpeed;
-          const totalHours = hours + remHours;
-          const projKmh = Math.round((estTotalMeters / 1000) / Math.max(0.0001, totalHours));
+        if (remMeters > 50 && avgSection.distanceMeters > 50) {
+          const avgTargetSpeed = Math.max(20, avgSection.limit * 0.9);
+          const remHours = (remMeters / 1000) / avgTargetSpeed;
+          const totalHours = Math.max(0.0005, hours + remHours);
+          const totalKm = (avgSection.distanceMeters + remMeters) / 1000;
+          const projKmh = Math.round(totalKm / totalHours);
           forecastText = ` • Прогноза: ~${projKmh} км/ч`;
         }
       }
@@ -1640,13 +1661,13 @@
         const distToEnd = getDistanceMeters(lat, lng, avgSection.endLat, avgSection.endLng);
         if (distToEnd <= 80 && avgSection.distanceMeters > 300) {
           speakBg('Край на зоната за средна скорост.', true);
-          stopAvgTracker();
+          stopAvgTracker(true);
           return;
         }
       }
 
       if (avgSection.distanceMeters > 60000) {
-        stopAvgTracker();
+        stopAvgTracker(false);
       }
     }
 
@@ -1655,13 +1676,15 @@
       const now = Date.now();
       if (now - lastRerouteTime < REROUTE_COOLDOWN_MS) return;
 
+      const targetDest = { ...activeDest };
       isRerouting = true;
       lastRerouteTime = now;
       try {
-        const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${lng},${lat};${activeDest.lng},${activeDest.lat}?overview=full&geometries=geojson&steps=true&alternatives=true`;
+        const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${lng},${lat};${targetDest.lng},${targetDest.lat}?overview=full&geometries=geojson&steps=true&alternatives=true`;
         const res = await fetch(osrmUrl);
         const data = await res.json();
-        if (data.routes && data.routes.length > 0 && activeDest) {
+        if (data.routes && data.routes.length > 0 && activeDest && activeDest.lat === targetDest.lat && activeDest.lng === targetDest.lng) {
+          lastAlertCamId = null;
           const rawRoutes = data.routes.slice(0, 3);
           availableRoutes = rawRoutes.map((r, i) => ({
             ...r,
@@ -1787,11 +1810,13 @@
       const isMovingFast = currentSpeed > 12;
 
       cameras.forEach(cam => {
+        if (cam.type === 'section' && isSectionRecentlyCompleted(cam.id)) return;
+
         const effCam = getEffectiveCamCoords(cam);
         const d = getDistanceMeters(lat, lng, effCam.lat, effCam.lng);
         if (d > 700) return;
 
-        if (closestOnRoute && closestOnRoute.distMeters <= 40 && !effCam.snapped) {
+        if (closestOnRoute && closestOnRoute.distMeters <= 35 && !effCam.snapped) {
           return;
         }
 
@@ -1813,7 +1838,7 @@
         const hasLimit = (nearest.type === 'fixed' || nearest.type === 'section') && typeof nearest.limit === 'number' && nearest.limit > 0;
         const isOver = hasLimit && (currentSpeed > nearest.limit);
 
-        updateHudLimitDisplay(hasLimit ? nearest.limit : null);
+        updateHudLimitDisplay(hasLimit ? nearest.limit : null, !!avgSection);
 
         banner.classList.add('visible');
         banner.classList.toggle('police-alert', isPolice);
@@ -1861,11 +1886,13 @@
 
         playBeep(isOver);
       } else {
-        updateHudLimitDisplay(null);
+        updateHudLimitDisplay(null, !!avgSection);
         banner.classList.remove('visible');
         banner.classList.remove('police-alert');
         banner.classList.remove('hazard-alert');
-        speedBox.classList.remove('overspeed');
+        if (!avgSection) {
+          speedBox.classList.remove('overspeed');
+        }
         lastAlertCamId = null;
       }
     }
@@ -2092,6 +2119,7 @@
         tapPopup = null;
       }
       setFollowMode(true);
+      lastAlertCamId = null;
 
       try {
         const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${currentPos.lng},${currentPos.lat};${destLng},${destLat}?overview=full&geometries=geojson&steps=true&alternatives=true`;
@@ -2360,7 +2388,7 @@
     function quickReportSignal(type, defaultDesc) {
       const now = Date.now();
       const newCam = {
-        id: now,
+        id: createUniqueSignalId(),
         lat: Number(currentPos.lat.toFixed(6)),
         lng: Number(currentPos.lng.toFixed(6)),
         type,
@@ -2393,7 +2421,7 @@
       const now = Date.now();
 
       const newCam = {
-        id: now,
+        id: createUniqueSignalId(),
         lat: Number(target.lat.toFixed(6)),
         lng: Number(target.lng.toFixed(6)),
         type,
