@@ -764,8 +764,12 @@
       return true;
     }
 
+    function isGpsFresh() {
+      return gpsFixOk && (Date.now() - lastGoodFixTime) < 20000;
+    }
+
     function hasReliableLocationForReport() {
-      if (gpsFixOk || simInterval || simStarting) return true;
+      if (isGpsFresh() || simInterval || simStarting) return true;
       alert('Изчакай точен GPS сигнал (зелена отметка ✓), за да добавиш сигнал на вярното място.');
       return false;
     }
@@ -963,6 +967,7 @@
     let onlineUsersCount = 1;
     let wakeLockSentinel = null;
     let gpsFixOk = false;
+    let lastGoodFixTime = 0;
 
     let shareLocEnabled = safeStorageGet('bg_radar_share_enabled') === '1';
     let shareRoomCode = safeStorageGet('bg_radar_share_room') || '';
@@ -2868,10 +2873,12 @@
       gpsWatchId = navigator.geolocation.watchPosition(
         (pos) => {
           if (typeof pos.coords.accuracy === 'number' && pos.coords.accuracy > 50) {
+            gpsFixOk = false;
             setGpsStatus(`• GPS слаб ±${Math.round(pos.coords.accuracy)}м`);
             return;
           }
           gpsFixOk = true;
+          lastGoodFixTime = Date.now();
           setGpsStatus('• GPS ✓', '#34d399');
           const kmh = (typeof pos.coords.speed === 'number' && pos.coords.speed >= 0)
             ? pos.coords.speed * 3.6
@@ -2879,6 +2886,10 @@
           updatePosition(pos.coords.latitude, pos.coords.longitude, kmh, pos.coords.heading);
         },
         (err) => {
+          if (err && err.code !== 1) {
+            gpsFixOk = false;
+            setGpsStatus('• GPS: няма сигнал');
+          }
           if (err && err.code === 1) {
             if (!silent) alert('Достъпът до GPS е отказан от настройките.');
             if (gpsWatchId !== null) {
@@ -3196,7 +3207,7 @@
     }
 
     async function startNavigation(destLat, destLng, label) {
-      if (!gpsFixOk && !simInterval && !simStarting) {
+      if (!isGpsFresh() && !simInterval && !simStarting) {
         const goOn = confirm('Още няма точен GPS сигнал — началната точка може да е грешна. Да продължа ли?');
         if (!goOn) return;
       }
@@ -3220,11 +3231,7 @@
         const res = await fetch(url, { signal: createTimeoutSignal(10000) });
         const data = await res.json();
         if (!data.routes || data.routes.length === 0) {
-          document.getElementById('routeStats').textContent = 'Не е намерен маршрут.';
-          if (destMarker) {
-            destMarker.remove();
-            destMarker = null;
-          }
+          failNavigation('Не е намерен маршрут.');
           return;
         }
 
@@ -3278,11 +3285,7 @@
         setFollowMode(false);
         map.fitBounds(bounds, { padding: 70, duration: 800 });
       } catch (e) {
-        document.getElementById('routeStats').textContent = 'Грешка при изчисляване на маршрут.';
-        if (destMarker) {
-          destMarker.remove();
-          destMarker = null;
-        }
+        failNavigation('Грешка при изчисляване на маршрут.');
       }
     }
 
@@ -3305,6 +3308,14 @@
         destMarker.remove();
         destMarker = null;
       }
+    }
+
+    function failNavigation(msg) {
+      clearRoute();
+      document.getElementById('routeInfoBar').classList.add('visible');
+      document.getElementById('routeStats').textContent = msg;
+      document.getElementById('routeManeuver').textContent = 'Опитайте пак или изберете друга точка';
+      document.getElementById('routeDest').textContent = '';
     }
 
     function toggleLimitField() {
