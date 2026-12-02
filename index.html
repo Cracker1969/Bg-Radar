@@ -343,16 +343,6 @@
     .btn-export { background: #0284c7; color: #fff; }
     .btn-save { background: #ef4444; color: #fff; }
 
-    .cam-marker {
-      background: #dc2626; color: #fff; border: 2px solid #fff; border-radius: 50%;
-      width: 34px; height: 34px; display: flex; align-items: center; justify-content: center;
-      font-weight: 900; font-size: 12px; box-shadow: 0 3px 10px rgba(0,0,0,0.65); cursor: pointer;
-    }
-    .cam-marker.section { background: #7c3aed; }
-    .cam-marker.police { background: #2563eb; font-size: 16px; }
-    .cam-marker.hazard { background: #d97706; font-size: 16px; }
-    .cam-marker.traffic { background: #ea580c; font-size: 16px; }
-
     .friend-marker {
       display: flex;
       flex-direction: column;
@@ -429,6 +419,7 @@
   <div class="top-bar">
     <div class="pill">
       📡 BG Radar 3D <span id="camCount" style="color:#38bdf8;"></span>
+      <span id="gpsFixStatus" style="font-size:10px; color:#fbbf24;">• GPS: търся сигнал</span>
       <span id="liveStatus" style="font-size:10px; color:#34d399;"></span>
       <span id="osmStatus" style="font-size:10px; color:#94a3b8;"></span>
       <button type="button" class="btn-osm-refresh" onclick="forceRefreshOsmCameras()" title="Обнови OSM камерите">🔄 OSM</button>
@@ -597,23 +588,22 @@
     const STORAGE_VOTED_KEY = 'bg_radar_voted_v1';
     let lastReportTime = 0;
 
-    function esc(v) {
-      return String(v ?? '').replace(/[&<>"']/g, ch => ({
-        '&': '&amp;',
-        '<': '&lt;',
-        '>': '&gt;',
-        '"': '&quot;',
-        "'": '&#39;'
-      }[ch]));
-    }
-
-    function createTimeoutSignal(ms = 15000) {
+    function createTimeoutSignal(ms = 10000) {
       try {
         if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
           return AbortSignal.timeout(ms);
         }
       } catch (e) {}
       return undefined;
+    }
+
+    function fetchWithTimeout(url, options = {}, timeoutMs = 10000) {
+      const opts = { ...options };
+      if (!opts.signal) {
+        const sig = createTimeoutSignal(timeoutMs);
+        if (sig) opts.signal = sig;
+      }
+      return fetch(url, opts);
     }
 
     function safeStorageSet(key, value) {
@@ -660,118 +650,6 @@
       set.add(id);
       safeStorageSet(STORAGE_DELETED_KEY, JSON.stringify([...set]));
     }
-
-    function loadCameras() {
-      let stored = null;
-      try { stored = JSON.parse(safeStorageGet(STORAGE_CAMS_KEY)); } catch (e) {}
-      if (!Array.isArray(stored)) return defaultCameras.slice();
-
-      const deleted = getDeletedIds();
-      const defaultMap = new Map(defaultCameras.map(d => [d.id, d]));
-      const merged = [];
-      const seenIds = new Set();
-
-      for (const item of stored) {
-        if (!item || typeof item !== 'object') continue;
-        seenIds.add(item.id);
-        const def = defaultMap.get(item.id);
-        if (def) {
-          if (deleted.has(item.id)) continue;
-          merged.push({
-            ...item,
-            lat: def.lat,
-            lng: def.lng,
-            type: def.type,
-            limit: def.limit,
-            desc: def.desc,
-            votes: typeof item.votes === 'number' ? item.votes : def.votes
-          });
-        } else {
-          merged.push(item);
-        }
-      }
-
-      for (const def of defaultCameras) {
-        if (!seenIds.has(def.id) && !deleted.has(def.id)) {
-          merged.push({ ...def });
-        }
-      }
-
-      return merged;
-    }
-
-    function getVotedMap() {
-      try { return JSON.parse(safeStorageGet(STORAGE_VOTED_KEY)) || {}; } catch (e) { return {}; }
-    }
-
-    function setVoted(id) {
-      const m = getVotedMap();
-      m[id] = Date.now();
-      const cutoff = Date.now() - 3 * 60 * 60 * 1000;
-      for (const k of Object.keys(m)) { if (m[k] < cutoff) delete m[k]; }
-      safeStorageSet(STORAGE_VOTED_KEY, JSON.stringify(m));
-    }
-
-    function reportCooldownOk() {
-      const now = Date.now();
-      if (now - lastReportTime < 15000) {
-        alert('Изчакай няколко секунди преди нов сигнал.');
-        return false;
-      }
-      lastReportTime = now;
-      return true;
-    }
-
-    const routeBBoxCache = new WeakMap();
-    function getRouteBBox(coords) {
-      let b = routeBBoxCache.get(coords);
-      if (!b) {
-        let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
-        for (const c of coords) {
-          if (c[1] < minLat) minLat = c[1];
-          if (c[1] > maxLat) maxLat = c[1];
-          if (c[0] < minLng) minLng = c[0];
-          if (c[0] > maxLng) maxLng = c[0];
-        }
-        b = { minLat, maxLat, minLng, maxLng };
-        routeBBoxCache.set(coords, b);
-      }
-      return b;
-    }
-
-    function remainingAlong(coords, closest) {
-      let total = getDistanceMeters(closest.lat, closest.lng, coords[closest.segIdx + 1][1], coords[closest.segIdx + 1][0]);
-      for (let i = closest.segIdx + 1; i < coords.length - 1; i++) {
-        total += getDistanceMeters(coords[i][1], coords[i][0], coords[i + 1][1], coords[i + 1][0]);
-      }
-      return total;
-    }
-
-    let audioCtx = null;
-    function unlockAudio() {
-      try {
-        audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-        if (audioCtx.state === 'suspended') {
-          audioCtx.resume().catch(() => {});
-        }
-        if ('speechSynthesis' in window) {
-          const u = new SpeechSynthesisUtterance('');
-          u.volume = 0;
-          window.speechSynthesis.speak(u);
-        }
-      } catch (e) {}
-    }
-
-    const AUDIO_CLIPS = {
-      turn_left: 'turn_left.mp3',
-      turn_right: 'turn_right.mp3',
-      straight: 'straight.mp3',
-      roundabout: 'roundabout.mp3',
-      arrive: 'arrive.mp3',
-      speed_cam: 'speed_cam.mp3',
-      police: 'police.mp3',
-      avg_speed: 'avg_speed.mp3'
-    };
 
     const defaultCameras = [
       { id: 1, lat: 42.5485, lng: 27.5190, type: 'fixed', limit: 90, desc: 'Поморие – път I-9 (E87) при Поморие', votes: 24 },
@@ -856,6 +734,45 @@
       { id: 80, lat: 42.5365, lng: 27.4285, type: 'fixed', limit: 60, desc: 'Бургас – бул. „Стефан Стамболов“ (път I-6), при Джъмбо', votes: 35 }
     ];
 
+    function loadCameras() {
+      let stored = null;
+      try { stored = JSON.parse(safeStorageGet(STORAGE_CAMS_KEY)); } catch (e) {}
+      if (!Array.isArray(stored)) return defaultCameras.slice();
+
+      const deleted = getDeletedIds();
+      const defaultMap = new Map(defaultCameras.map(d => [d.id, d]));
+      const merged = [];
+      const seenIds = new Set();
+
+      for (const item of stored) {
+        if (!item || typeof item !== 'object') continue;
+        seenIds.add(item.id);
+        const def = defaultMap.get(item.id);
+        if (def) {
+          if (deleted.has(item.id)) continue;
+          merged.push({
+            ...item,
+            lat: def.lat,
+            lng: def.lng,
+            type: def.type,
+            limit: def.limit,
+            desc: def.desc,
+            votes: typeof item.votes === 'number' ? item.votes : def.votes
+          });
+        } else {
+          merged.push(item);
+        }
+      }
+
+      for (const def of defaultCameras) {
+        if (!seenIds.has(def.id) && !deleted.has(def.id)) {
+          merged.push({ ...def });
+        }
+      }
+
+      return merged;
+    }
+
     function pruneExpiredSignals(list) {
       const now = Date.now();
       return (list || []).filter(c => {
@@ -870,10 +787,10 @@
     }
 
     let cameras = pruneExpiredSignals(loadCameras());
-    let lastRenderedSig = '';
+    let camByIdMap = new Map();
     let map, carMarker, destMarker, tapPopup, activeCamPopup;
-    let camMarkers = [];
     let currentPos = { lat: 42.5585, lng: 27.6415 };
+    let hasRealFix = false;
     let prevPos = null;
     let prevPosTime = 0;
     let currentHeading = 0;
@@ -929,6 +846,23 @@
       sofia: { start: [42.6285, 23.3610], end: [42.6390, 23.4620] }
     };
 
+    function updateGpsFixBadge() {
+      const el = document.getElementById('gpsFixStatus');
+      if (!el) return;
+      if (hasRealFix) {
+        el.textContent = simInterval ? '• Тест режим' : '• GPS активен';
+        el.style.color = '#34d399';
+      } else {
+        el.textContent = '• GPS: търся сигнал';
+        el.style.color = '#fbbf24';
+      }
+    }
+
+    function setRealFixState(active) {
+      hasRealFix = !!active;
+      updateGpsFixBadge();
+    }
+
     function shouldBeNightNow() {
       if (themeMode === 'night') return true;
       if (themeMode === 'day') return false;
@@ -965,64 +899,6 @@
       if (s >= 85) return 900;
       if (s >= 55) return 650;
       return 420;
-    }
-
-    function buildTrafficSegmentsGeoJson(routeObj) {
-      const coords = routeObj?.geometry?.coordinates;
-      if (!Array.isArray(coords) || coords.length < 2) {
-        return { type: 'FeatureCollection', features: [] };
-      }
-
-      const totalDist = Math.max(1, Number(routeObj.distance) || 1);
-      const totalDur = Math.max(1, Number(routeObj.duration) || 1);
-      const avgRouteKmh = (totalDist / totalDur) * 3.6;
-
-      const legs = Array.isArray(routeObj.legs) ? routeObj.legs : [];
-      const steps = legs[0]?.steps || [];
-      const features = [];
-
-      if (steps.length > 0) {
-        for (const st of steps) {
-          const lineCoords = st.geometry?.coordinates;
-          if (!Array.isArray(lineCoords) || lineCoords.length < 2) continue;
-          const stDist = Math.max(1, Number(st.distance) || 1);
-          const stDur = Math.max(0.5, Number(st.duration) || 0.5);
-          const segKmh = (stDist / stDur) * 3.6;
-
-          let flow = 'fast';
-          if (segKmh < 22 || (stDist > 120 && segKmh < avgRouteKmh * 0.42)) {
-            flow = 'heavy';
-          } else if (segKmh < 45 || (stDist > 120 && segKmh < avgRouteKmh * 0.72)) {
-            flow = 'moderate';
-          }
-
-          features.push({
-            type: 'Feature',
-            properties: { flow },
-            geometry: {
-              type: 'LineString',
-              coordinates: lineCoords
-            }
-          });
-        }
-      }
-
-      if (features.length === 0) {
-        features.push({
-          type: 'Feature',
-          properties: { flow: avgRouteKmh < 35 ? 'moderate' : 'fast' },
-          geometry: { type: 'LineString', coordinates: coords }
-        });
-      }
-
-      return { type: 'FeatureCollection', features };
-    }
-
-    function setTrafficOverlayGeoJson(featureCollection) {
-      const src = map?.getSource('traffic-src');
-      if (src) {
-        src.setData(featureCollection || { type: 'FeatureCollection', features: [] });
-      }
     }
 
     function sanitizeRoomKey(raw) {
@@ -1077,10 +953,10 @@
       const room = sanitizeRoomKey(shareRoomCode);
       if (!base || !room) return;
       try {
-        fetch(`${base}/bg_radar_friends/${room}/${SESSION_ID}.json`, {
+        fetchWithTimeout(`${base}/bg_radar_friends/${room}/${SESSION_ID}.json`, {
           method: 'DELETE',
           keepalive: true
-        }).catch(() => {});
+        }, 6000).catch(() => {});
       } catch (e) {}
     }
 
@@ -1118,7 +994,7 @@
     }
 
     async function pushMyLocationToRoom(force = false) {
-      if (!shareLocEnabled) return;
+      if (!shareLocEnabled || !hasRealFix) return;
       const base = getCleanDbUrl();
       const room = sanitizeRoomKey(shareRoomCode);
       if (!base || !room) return;
@@ -1140,7 +1016,7 @@
       lastFriendSentPos = { lat: currentPos.lat, lng: currentPos.lng };
 
       try {
-        await fetch(`${base}/bg_radar_friends/${room}/${SESSION_ID}.json`, {
+        await fetchWithTimeout(`${base}/bg_radar_friends/${room}/${SESSION_ID}.json`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -1150,7 +1026,7 @@
             speed: Math.round(currentSpeed || 0),
             updatedAt: now
           })
-        });
+        }, 8000);
       } catch (e) {}
     }
 
@@ -1274,14 +1150,14 @@
       if (!base || !room) return;
 
       try {
-        const res = await fetch(`${base}/bg_radar_friends/${room}.json`);
+        const res = await fetchWithTimeout(`${base}/bg_radar_friends/${room}.json`, {}, 8000);
         if (!res.ok) return;
         const data = await res.json();
         friendsCache = (data && typeof data === 'object') ? data : {};
         const nowTs = Date.now();
         for (const [sid, info] of Object.entries(friendsCache)) {
           if (info && typeof info === 'object' && typeof info.updatedAt === 'number' && (nowTs - info.updatedAt) > 600000) {
-            fetch(`${base}/bg_radar_friends/${room}/${encodeURIComponent(sid)}.json`, { method: 'DELETE' }).catch(() => {});
+            fetchWithTimeout(`${base}/bg_radar_friends/${room}/${encodeURIComponent(sid)}.json`, { method: 'DELETE' }, 6000).catch(() => {});
             delete friendsCache[sid];
           }
         }
@@ -1364,36 +1240,6 @@
       }
     }
 
-    function trimTrafficBehindPosition(lat, lng) {
-      const src = map?.getSource('traffic-src');
-      if (!src || !Array.isArray(activeRouteCoords) || activeRouteCoords.length < 2) return;
-      const closest = findClosestOnPolyline(lat, lng, activeRouteCoords);
-      if (!closest || closest.distMeters > 120) return;
-
-      const curRoute = availableRoutes[selectedRouteIdx];
-      if (!curRoute) return;
-
-      const totalDist = Math.max(1, Number(curRoute.distance) || 1);
-      const totalDur = Math.max(1, Number(curRoute.duration) || 1);
-      const avgRouteKmh = (totalDist / totalDur) * 3.6;
-
-      const remPoly = [[closest.lng, closest.lat], ...activeRouteCoords.slice(closest.segIdx + 1)];
-      if (remPoly.length < 2) {
-        src.setData({ type: 'FeatureCollection', features: [] });
-        return;
-      }
-
-      const flow = avgRouteKmh < 25 ? 'heavy' : (avgRouteKmh < 48 ? 'moderate' : 'fast');
-      src.setData({
-        type: 'FeatureCollection',
-        features: [{
-          type: 'Feature',
-          properties: { flow },
-          geometry: { type: 'LineString', coordinates: remPoly }
-        }]
-      });
-    }
-
     function trimRouteBehindPosition(lat, lng) {
       if (!Array.isArray(activeRouteCoords) || activeRouteCoords.length < 2) return;
       const closest = findClosestOnPolyline(lat, lng, activeRouteCoords);
@@ -1404,7 +1250,6 @@
       if (remaining.length >= 2) {
         activeRouteCoords = remaining;
         setRouteGeoJson({ type: 'LineString', coordinates: activeRouteCoords }, activeRouteColor);
-        trimTrafficBehindPosition(lat, lng);
       }
     }
 
@@ -1414,12 +1259,6 @@
         : availableRoutes?.[selectedRouteIdx]?.geometry?.coordinates;
 
       if (!Array.isArray(coords) || coords.length < 2) {
-        return { lat: cam.lat, lng: cam.lng, snapped: false };
-      }
-
-      const bb = getRouteBBox(coords);
-      if (cam.lat < bb.minLat - 0.001 || cam.lat > bb.maxLat + 0.001 ||
-          cam.lng < bb.minLng - 0.0015 || cam.lng > bb.maxLng + 0.0015) {
         return { lat: cam.lat, lng: cam.lng, snapped: false };
       }
 
@@ -1467,7 +1306,7 @@
       });
 
       saveCamsStorage();
-      renderCameras(true);
+      renderCameras();
     }
 
     async function loadAvgSpeedSections() {
@@ -1482,7 +1321,7 @@
       } catch (e) {}
 
       try {
-        const res = await fetch(`./sections.json?t=${Date.now()}`, { cache: 'no-store' });
+        const res = await fetchWithTimeout(`./sections.json?t=${Date.now()}`, { cache: 'no-store' }, 8000);
         if (!res.ok) return;
         const list = await res.json();
         if (!Array.isArray(list) || list.length === 0) return;
@@ -1583,13 +1422,13 @@
       try {
         const url = `${base}/bg_radar_live/${cam.id}.json`;
         if (deleted) {
-          await fetch(url, { method: 'DELETE' });
+          await fetchWithTimeout(url, { method: 'DELETE' }, 8000);
         } else {
-          await fetch(url, {
+          await fetchWithTimeout(url, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(cam)
-          });
+          }, 8000);
         }
       } catch (e) {}
     }
@@ -1602,7 +1441,7 @@
       }
 
       try {
-        const res = await fetch(`${base}/bg_radar_live.json`);
+        const res = await fetchWithTimeout(`${base}/bg_radar_live.json`, {}, 10000);
         if (!res.ok) return;
         const data = await res.json();
         updateLiveStatusBadge(`• ${onlineUsersCount} онлайн`, '#34d399');
@@ -1613,13 +1452,13 @@
         for (const [key, raw] of entries) {
           if (!isValidCloudSignal(raw)) {
             if (raw && typeof raw === 'object') {
-              fetch(`${base}/bg_radar_live/${encodeURIComponent(key)}.json`, { method: 'DELETE' }).catch(() => {});
+              fetchWithTimeout(`${base}/bg_radar_live/${encodeURIComponent(key)}.json`, { method: 'DELETE' }, 6000).catch(() => {});
             }
             continue;
           }
           const ts = typeof raw.updatedAt === 'number' && raw.updatedAt > 0 ? raw.updatedAt : raw.createdAt;
           if ((nowTs - ts) >= TEMP_SIGNAL_TTL_MS) {
-            fetch(`${base}/bg_radar_live/${encodeURIComponent(key)}.json`, { method: 'DELETE' }).catch(() => {});
+            fetchWithTimeout(`${base}/bg_radar_live/${encodeURIComponent(key)}.json`, { method: 'DELETE' }, 6000).catch(() => {});
             continue;
           }
           validCloudTemp.push({
@@ -1668,17 +1507,17 @@
       const url = `${base}/bg_radar_online/${SESSION_ID}.json`;
       try {
         if (leaving) {
-          fetch(url, { method: 'DELETE', keepalive: true }).catch(() => {});
+          fetchWithTimeout(url, { method: 'DELETE', keepalive: true }, 5000).catch(() => {});
           return;
         }
-        await fetch(url, {
+        await fetchWithTimeout(url, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             lastSeen: Date.now(),
             mode: simInterval ? 'test' : (gpsWatchId !== null ? 'gps' : 'idle')
           })
-        });
+        }, 8000);
       } catch (e) {}
     }
 
@@ -1687,7 +1526,7 @@
       if (!base) return;
       try {
         await sendOnlineHeartbeat(false);
-        const res = await fetch(`${base}/bg_radar_online.json`);
+        const res = await fetchWithTimeout(`${base}/bg_radar_online.json`, {}, 8000);
         if (!res.ok) return;
         const data = await res.json();
         const now = Date.now();
@@ -1699,7 +1538,7 @@
             if ((now - ts) <= ONLINE_TTL_MS) {
               activeCount++;
             } else if ((now - ts) > ONLINE_TTL_MS * 3) {
-              fetch(`${base}/bg_radar_online/${encodeURIComponent(sid)}.json`, { method: 'DELETE' }).catch(() => {});
+              fetchWithTimeout(`${base}/bg_radar_online/${encodeURIComponent(sid)}.json`, { method: 'DELETE' }, 6000).catch(() => {});
             }
           }
         }
@@ -1772,15 +1611,11 @@
 
       for (const endpoint of endpoints) {
         try {
-          const fetchOpts = {
+          const res = await fetchWithTimeout(endpoint, {
             method: 'POST',
             body: 'data=' + encodeURIComponent(query),
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
-          };
-          const timeoutSig = createTimeoutSignal(15000);
-          if (timeoutSig) fetchOpts.signal = timeoutSig;
-
-          const res = await fetch(endpoint, fetchOpts);
+          }, 15000);
           if (!res.ok) continue;
           const data = await res.json();
           if (!data || !Array.isArray(data.elements)) continue;
@@ -1894,36 +1729,6 @@
       } catch (e) {}
     }
 
-    function tryPlayAudioClip(clipKey, fallbackText) {
-      const fileName = AUDIO_CLIPS[clipKey];
-      if (!fileName) {
-        speakWithTts(fallbackText);
-        return;
-      }
-
-      const folder = voiceGender === 'male' ? 'male' : 'female';
-      const srcUrl = `./audio/${folder}/${fileName}`;
-
-      try {
-        unlockAudio();
-        if (currentAudioObj) {
-          currentAudioObj.pause();
-          currentAudioObj.currentTime = 0;
-        }
-        if ('speechSynthesis' in window) {
-          window.speechSynthesis.cancel();
-        }
-
-        const audio = new Audio(srcUrl);
-        currentAudioObj = audio;
-        audio.play().catch(() => {
-          speakWithTts(fallbackText);
-        });
-      } catch (e) {
-        speakWithTts(fallbackText);
-      }
-    }
-
     function testVoice() {
       if (!soundEnabled) {
         soundEnabled = true;
@@ -1934,28 +1739,13 @@
       speakWithTts(`Проба на ${who}. Внимание, камера за скорост, ограничение 90 километра в час, след 400 метра.`);
     }
 
-    function speakBg(text, force = false, clipKey = null) {
+    function speakBg(text, force = false) {
       if (!soundEnabled || !text) return;
       const now = Date.now();
       if (!force && text === lastSpokenKey && (now - lastSpokenTime) < 9000) return;
       lastSpokenKey = text;
       lastSpokenTime = now;
-
-      if (clipKey) {
-        tryPlayAudioClip(clipKey, text);
-      } else {
-        speakWithTts(text);
-      }
-    }
-
-    function getClipForStep(step) {
-      const type = step.maneuver?.type || '';
-      const mod = (step.maneuver?.modifier || '').toLowerCase();
-      if (type === 'arrive') return 'arrive';
-      if (type === 'roundabout' || type === 'rotary' || type === 'exit roundabout' || type === 'exit rotary') return 'roundabout';
-      if (mod.includes('slight left') || mod.includes('sharp left') || mod.includes('left')) return 'turn_left';
-      if (mod.includes('slight right') || mod.includes('sharp right') || mod.includes('right')) return 'turn_right';
-      return 'straight';
+      speakWithTts(text);
     }
 
     function startVoiceSearch() {
@@ -2077,11 +1867,79 @@
         .addTo(map);
     }
 
+    function ensureCamerasGeoJsonLayers() {
+      if (!map || !map.isStyleLoaded()) return;
+      if (!map.getSource('cams-src')) {
+        map.addSource('cams-src', {
+          type: 'geojson',
+          data: { type: 'FeatureCollection', features: [] }
+        });
+
+        map.addLayer({
+          id: 'cams-circle-layer',
+          type: 'circle',
+          source: 'cams-src',
+          paint: {
+            'circle-radius': 17,
+            'circle-color': [
+              'match',
+              ['get', 'type'],
+              'police', '#2563eb',
+              'hazard', '#d97706',
+              'traffic', '#ea580c',
+              'section', '#7c3aed',
+              '#dc2626'
+            ],
+            'circle-stroke-width': 2.5,
+            'circle-stroke-color': '#ffffff',
+            'circle-opacity': 0.95
+          }
+        });
+
+        map.addLayer({
+          id: 'cams-label-layer',
+          type: 'symbol',
+          source: 'cams-src',
+          layout: {
+            'text-field': ['get', 'label'],
+            'text-size': 12,
+            'text-font': ['Open Sans Bold', 'Arial Unicode MS Bold', 'sans-serif'],
+            'text-allow-overlap': true,
+            'text-ignore-placement': true
+          },
+          paint: {
+            'text-color': '#ffffff'
+          }
+        });
+
+        map.on('click', 'cams-circle-layer', (e) => {
+          const feat = e.features?.[0];
+          const camId = Number(feat?.properties?.id);
+          const cam = camByIdMap.get(camId);
+          if (!cam) return;
+          closeAllPopups();
+          const coords = feat.geometry?.coordinates || [cam.lng, cam.lat];
+          activeCamPopup = new maplibregl.Popup({ offset: 18, closeButton: true })
+            .setLngLat(coords)
+            .setDOMContent(buildCameraPopupElement(cam))
+            .addTo(map);
+        });
+
+        map.on('mouseenter', 'cams-circle-layer', () => {
+          map.getCanvas().style.cursor = 'pointer';
+        });
+        map.on('mouseleave', 'cams-circle-layer', () => {
+          map.getCanvas().style.cursor = '';
+        });
+      }
+    }
+
     function initMap() {
       syncViewportHeight();
       applyThemeMode(true);
       updateVoiceGenderButton();
       updateShareButtonUI();
+      updateGpsFixBadge();
       if ('speechSynthesis' in window && typeof window.speechSynthesis.getVoices === 'function') {
         window.speechSynthesis.getVoices();
         window.speechSynthesis.onvoiceschanged = () => {
@@ -2135,34 +1993,10 @@
             paint: { 'line-color': '#38bdf8', 'line-width': 7, 'line-opacity': 0.95 }
           });
         }
-        if (!map.getSource('traffic-src')) {
-          map.addSource('traffic-src', {
-            type: 'geojson',
-            data: { type: 'FeatureCollection', features: [] }
-          });
-          map.addLayer({
-            id: 'traffic-flow-layer',
-            type: 'line',
-            source: 'traffic-src',
-            layout: { 'line-join': 'round', 'line-cap': 'round' },
-            paint: {
-              'line-width': 4.5,
-              'line-opacity': 0.92,
-              'line-color': [
-                'match',
-                ['get', 'flow'],
-                'heavy', '#ef4444',
-                'moderate', '#f59e0b',
-                '#10b981'
-              ]
-            }
-          });
-        }
+        ensureCamerasGeoJsonLayers();
+        renderCameras();
         if (activeRouteCoords && activeRouteCoords.length >= 2) {
           setRouteGeoJson({ type: 'LineString', coordinates: activeRouteCoords }, activeRouteColor);
-          if (availableRoutes[selectedRouteIdx]) {
-            setTrafficOverlayGeoJson(buildTrafficSegmentsGeoJson(availableRoutes[selectedRouteIdx]));
-          }
         }
         syncViewportHeight();
       });
@@ -2176,7 +2010,7 @@
         .setLngLat([currentPos.lng, currentPos.lat])
         .addTo(map);
 
-      renderCameras(true);
+      renderCameras();
       requestWakeLock();
       loadAvgSpeedSections();
       loadBulgariaOsmCameras();
@@ -2220,7 +2054,7 @@
               const kmh = (typeof pos.coords.speed === 'number' && pos.coords.speed >= 0)
                 ? pos.coords.speed * 3.6
                 : currentSpeed;
-              updatePosition(pos.coords.latitude, pos.coords.longitude, kmh, pos.coords.heading);
+              updatePosition(pos.coords.latitude, pos.coords.longitude, kmh, pos.coords.heading, null, pos.coords.accuracy ?? 15);
             },
             () => {},
             { enableHighAccuracy: true, maximumAge: 1000, timeout: 8000 }
@@ -2293,7 +2127,7 @@
       if (cam.type === 'police') return '🚓';
       if (cam.type === 'hazard') return '🚧';
       if (cam.type === 'traffic') return '🚗';
-      return cam.limit;
+      return String(cam.limit ?? '');
     }
 
     function getTypeTitle(cam) {
@@ -2302,12 +2136,6 @@
       if (cam.type === 'traffic') return 'Задръстване / Трафик';
       if (cam.type === 'section') return 'Секционен контрол';
       return 'Стационарна камера';
-    }
-
-    function getCamerasSignature(list) {
-      return (list || [])
-        .map(c => `${c.id}|${c.lat}|${c.lng}|${c.type}|${c.limit}|${c.votes}|${c.desc || ''}`)
-        .join(';;');
     }
 
     function buildCameraPopupElement(cam) {
@@ -2361,48 +2189,34 @@
       return box;
     }
 
-    function renderCameras(force = false) {
+    function renderCameras() {
       cameras = pruneExpiredSignals(cameras);
       document.getElementById('camCount').textContent = `(${cameras.length})`;
 
-      const sig = getCamerasSignature(cameras);
-      if (!force && sig === lastRenderedSig) return;
-      lastRenderedSig = sig;
-
-      camMarkers.forEach(m => m.remove());
-      camMarkers = [];
-
-      cameras.forEach(cam => {
-        const el = document.createElement('div');
-        const cls = cam.type === 'police' ? 'police'
-          : (cam.type === 'hazard' ? 'hazard'
-          : (cam.type === 'traffic' ? 'traffic'
-          : (cam.type === 'section' ? 'section' : '')));
-        el.className = cls ? `cam-marker ${cls}` : 'cam-marker';
-        el.textContent = getMarkerLabel(cam);
-
+      camByIdMap = new Map();
+      const features = [];
+      for (const cam of cameras) {
+        camByIdMap.set(cam.id, cam);
         const effPos = getEffectiveCamCoords(cam);
-        const popup = new maplibregl.Popup({ offset: 20, closeButton: true })
-          .setDOMContent(buildCameraPopupElement(cam));
-
-        const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
-          .setLngLat([effPos.lng, effPos.lat])
-          .setPopup(popup)
-          .addTo(map);
-
-        el.addEventListener('click', () => {
-          if (tapPopup) {
-            tapPopup.remove();
-            tapPopup = null;
+        features.push({
+          type: 'Feature',
+          properties: {
+            id: cam.id,
+            type: cam.type,
+            label: getMarkerLabel(cam)
+          },
+          geometry: {
+            type: 'Point',
+            coordinates: [effPos.lng, effPos.lat]
           }
-          if (activeCamPopup && activeCamPopup !== popup) {
-            activeCamPopup.remove();
-          }
-          activeCamPopup = popup;
         });
+      }
 
-        camMarkers.push(marker);
-      });
+      ensureCamerasGeoJsonLayers();
+      const src = map?.getSource('cams-src');
+      if (src) {
+        src.setData({ type: 'FeatureCollection', features });
+      }
     }
 
     function closeAllPopups() {
@@ -2430,7 +2244,7 @@
         document.getElementById('alertBanner').classList.remove('police-alert');
         document.getElementById('alertBanner').classList.remove('hazard-alert');
       }
-      renderCameras(true);
+      renderCameras();
       closeAllPopups();
     }
 
@@ -2459,8 +2273,53 @@
       if (itemRef && TEMPORARY_SIGNAL_TYPES.has(itemRef.type)) {
         pushLiveSignalToCloud(itemRef, deleted);
       }
-      renderCameras(true);
+      renderCameras();
       closeAllPopups();
+    }
+
+    function getVotedMap() {
+      try { return JSON.parse(safeStorageGet(STORAGE_VOTED_KEY)) || {}; } catch (e) { return {}; }
+    }
+
+    function setVoted(id) {
+      const m = getVotedMap();
+      m[id] = Date.now();
+      const cutoff = Date.now() - 3 * 60 * 60 * 1000;
+      for (const k of Object.keys(m)) { if (m[k] < cutoff) delete m[k]; }
+      safeStorageSet(STORAGE_VOTED_KEY, JSON.stringify(m));
+    }
+
+    function reportCooldownOk() {
+      const now = Date.now();
+      if (now - lastReportTime < 15000) {
+        alert('Изчакай няколко секунди преди нов сигнал.');
+        return false;
+      }
+      lastReportTime = now;
+      return true;
+    }
+
+    function remainingAlong(coords, closest) {
+      let total = getDistanceMeters(closest.lat, closest.lng, coords[closest.segIdx + 1][1], coords[closest.segIdx + 1][0]);
+      for (let i = closest.segIdx + 1; i < coords.length - 1; i++) {
+        total += getDistanceMeters(coords[i][1], coords[i][0], coords[i + 1][1], coords[i + 1][0]);
+      }
+      return total;
+    }
+
+    let audioCtx = null;
+    function unlockAudio() {
+      try {
+        audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+        if ('speechSynthesis' in window) {
+          const u = new SpeechSynthesisUtterance('');
+          u.volume = 0;
+          window.speechSynthesis.speak(u);
+        }
+      } catch (e) {}
     }
 
     function getDistanceMeters(lat1, lon1, lat2, lon2) {
@@ -2606,7 +2465,7 @@
       lastRerouteTime = now;
       try {
         const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${lng},${lat};${targetDest.lng},${targetDest.lat}?overview=full&geometries=geojson&steps=true&alternatives=true`;
-        const res = await fetch(osrmUrl);
+        const res = await fetchWithTimeout(osrmUrl, {}, 10000);
         const data = await res.json();
         if (data.routes && data.routes.length > 0 && activeDest && activeDest.lat === targetDest.lat && activeDest.lng === targetDest.lng) {
           lastAlertCamId = null;
@@ -2624,7 +2483,7 @@
       isRerouting = false;
     }
 
-    function updatePosition(lat, lng, speedKmh, gpsHeading = null, forcedHeading = null) {
+    function updatePosition(lat, lng, speedKmh, gpsHeading = null, forcedHeading = null, accuracyMeters = 15) {
       const now = Date.now();
       let moved = 0;
 
@@ -2636,7 +2495,11 @@
         ? speedKmh
         : 0;
 
-      if (computedSpeed < 2 && prevPos && prevPosTime > 0 && moved > 3.5) {
+      const safeAccuracy = (typeof accuracyMeters === 'number' && !isNaN(accuracyMeters) && accuracyMeters > 0)
+        ? accuracyMeters
+        : 15;
+
+      if (computedSpeed < 2 && prevPos && prevPosTime > 0 && moved > Math.max(4, safeAccuracy)) {
         const dtSec = (now - prevPosTime) / 1000;
         if (dtSec > 0.3 && dtSec < 30) {
           computedSpeed = (moved / dtSec) * 3.6;
@@ -2644,7 +2507,7 @@
       }
 
       const roundedSpeed = Math.round(computedSpeed);
-      const isActuallyMoving = !!simInterval || (roundedSpeed >= 8 && moved >= 3.5);
+      const isActuallyMoving = !!simInterval || (roundedSpeed >= 8 && moved > Math.max(4, safeAccuracy));
 
       if (typeof forcedHeading === 'number' && !isNaN(forcedHeading)) {
         currentHeading = lerpAngle(currentHeading, forcedHeading, 0.35);
@@ -2652,7 +2515,7 @@
         const hasValidGpsHeading = (typeof gpsHeading === 'number' && !isNaN(gpsHeading) && gpsHeading >= 0 && gpsHeading <= 360);
         const targetHeading = hasValidGpsHeading
           ? gpsHeading
-          : (prevPos && moved >= 3.5 ? calculateBearing(prevPos.lat, prevPos.lng, lat, lng) : currentHeading);
+          : (prevPos && moved > Math.max(4, safeAccuracy) ? calculateBearing(prevPos.lat, prevPos.lng, lat, lng) : currentHeading);
         currentHeading = lerpAngle(currentHeading, targetHeading, 0.25);
       }
 
@@ -2707,7 +2570,7 @@
         }
 
         if (remMeters < 45) {
-          speakBg('Пристигнахте в крайната точка.', true, 'arrive');
+          speakBg('Пристигнахте в крайната точка.', true);
           clearRoute();
           return;
         }
@@ -2725,7 +2588,23 @@
           ? `${distKmLabel} • ~${etaMin} мин`
           : `${distKmLabel}`;
 
-        const nextIdx = passedStepIdx + 1;
+        let nextIdx = passedStepIdx + 1;
+        while (nextIdx < routeSteps.length - 1) {
+          const stCur = routeSteps[nextIdx];
+          const locCur = stCur.maneuver?.location;
+          if (!Array.isArray(locCur) || locCur.length < 2) break;
+          const dCur = getDistanceMeters(lat, lng, locCur[1], locCur[0]);
+          const passedByMin = stepMinDist < 45 && dCur > stepMinDist + 22 && dCur > 30;
+          const passedByBypass = stepMinDist < 120 && dCur > 95;
+          if (passedByMin || passedByBypass) {
+            passedStepIdx = nextIdx;
+            stepMinDist = Infinity;
+            nextIdx++;
+          } else {
+            break;
+          }
+        }
+
         if (nextIdx >= 0 && nextIdx < routeSteps.length) {
           const st = routeSteps[nextIdx];
           const loc = st.maneuver?.location;
@@ -2747,12 +2626,7 @@
               const spokenDist = nextStepDist >= 1000
                 ? `${(nextStepDist / 1000).toFixed(1).replace('.', ',')} километра`
                 : `${Math.max(20, Math.round(nextStepDist / 20) * 20)} метра`;
-              speakBg(`След ${spokenDist}, ${maneuverText.toLowerCase()}.`, true, getClipForStep(st));
-            }
-
-            if (stepMinDist < 45 && nextStepDist > stepMinDist + 22 && nextStepDist > 30) {
-              passedStepIdx = nextIdx;
-              stepMinDist = Infinity;
+              speakBg(`След ${spokenDist}, ${maneuverText.toLowerCase()}.`, true);
             }
           }
         }
@@ -2813,7 +2687,7 @@
           updateHudLimitDisplay(null, !!avgSection);
           if (lastAlertCamId !== nearestCam.id) {
             lastAlertCamId = nearestCam.id;
-            speakBg('Внимание, полицейски патрул напред.', true, 'police');
+            speakBg('Внимание, полицейски патрул напред.', true);
           }
           playBeep(false);
         } else if (nearestCam.type === 'hazard') {
@@ -2857,8 +2731,7 @@
             const kind = nearestCam.type === 'section'
               ? 'секционен контрол'
               : 'камера за скорост';
-            const clip = nearestCam.type === 'section' ? 'avg_speed' : 'speed_cam';
-            speakBg(`Внимание, ${kind}, ограничение ${nearestCam.limit} километра в час.`, true, clip);
+            speakBg(`Внимание, ${kind}, ограничение ${nearestCam.limit} километра в час.`, true);
           }
           playBeep(isOverspeed);
         }
@@ -2892,23 +2765,25 @@
         navigator.geolocation.clearWatch(gpsWatchId);
         gpsWatchId = null;
         btn.classList.remove('active');
+        if (!simInterval) setRealFixState(false);
         return;
       }
       if (!navigator.geolocation) {
         if (!silent) alert('GPS не се поддържа от този браузър.');
         return;
       }
-      if (simInterval) toggleSim();
+      if (simInterval || simStarting) toggleSim();
 
       btn.classList.add('active');
       requestWakeLock();
       gpsWatchId = navigator.geolocation.watchPosition(
         (pos) => {
           if (typeof pos.coords.accuracy === 'number' && pos.coords.accuracy > 50) return;
+          setRealFixState(true);
           const kmh = (typeof pos.coords.speed === 'number' && pos.coords.speed >= 0)
             ? pos.coords.speed * 3.6
             : 0;
-          updatePosition(pos.coords.latitude, pos.coords.longitude, kmh, pos.coords.heading);
+          updatePosition(pos.coords.latitude, pos.coords.longitude, kmh, pos.coords.heading, null, pos.coords.accuracy ?? 15);
         },
         (err) => {
           if (err && err.code === 1) {
@@ -2918,6 +2793,7 @@
               gpsWatchId = null;
             }
             btn.classList.remove('active');
+            setRealFixState(false);
           }
         },
         { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
@@ -2987,7 +2863,7 @@
 
       try {
         const url = `https://router.project-osrm.org/route/v1/driving/${sLng},${sLat};${eLng},${eLat}?overview=full&geometries=geojson`;
-        const res = await fetch(url);
+        const res = await fetchWithTimeout(url, {}, 10000);
         const data = await res.json();
         const coords = data?.routes?.[0]?.geometry?.coordinates;
         if (Array.isArray(coords) && coords.length >= 2) {
@@ -2997,7 +2873,8 @@
           const startSample = sampleTrackAtDistance(simTrack, 0);
           if (startSample) {
             prevPos = null;
-            updatePosition(startSample.lat, startSample.lng, simSpeed, startSample.heading, startSample.heading);
+            setRealFixState(true);
+            updatePosition(startSample.lat, startSample.lng, simSpeed, startSample.heading, startSample.heading, 5);
           }
           simBuilding = false;
           return;
@@ -3012,6 +2889,7 @@
       simTrack = buildInterpolatedTrack(fallbackCoords);
       simDistanceAlongTrack = 0;
       simLastTickTime = performance.now();
+      setRealFixState(true);
       simBuilding = false;
     }
 
@@ -3031,7 +2909,7 @@
 
       const sample = sampleTrackAtDistance(simTrack, simDistanceAlongTrack);
       if (sample) {
-        updatePosition(sample.lat, sample.lng, simSpeed, sample.heading, sample.heading);
+        updatePosition(sample.lat, sample.lng, simSpeed, sample.heading, sample.heading, 5);
       }
     }
 
@@ -3048,6 +2926,7 @@
         simLastTickTime = 0;
         btn.classList.remove('active');
         panel.classList.remove('visible');
+        setRealFixState(gpsWatchId !== null);
         updatePosition(currentPos.lat, currentPos.lng, 0);
         return;
       }
@@ -3099,12 +2978,12 @@
 
     function normalizeBgAddressQuery(rawQuery) {
       return String(rawQuery || '')
-        .replace(/(^|\s)ж\.?\s*к\.?(?![а-яa-z])\s*/gi, '$1жилищен комплекс ')
-        .replace(/(^|\s)бул\.?(?![а-яa-z])\s*/gi, '$1булевард ')
-        .replace(/(^|\s)ул\.?(?![а-яa-z])\s*/gi, '$1улица ')
-        .replace(/(^|\s)бл\.?(?![а-яa-z])\s*/gi, '$1блок ')
-        .replace(/(^|\s)вх\.?(?![а-яa-z])\s*/gi, '$1вход ')
-        .replace(/(^|\s)кв\.?(?![а-яa-z])\s*/gi, '$1квартал ')
+        .replace(/(^|\s)ж\.?\s*к(?:\.|(?![а-яa-z]))\s*/gi, '$1жилищен комплекс ')
+        .replace(/(^|\s)бул(?:\.|(?![а-яa-z]))\s*/gi, '$1булевард ')
+        .replace(/(^|\s)ул(?:\.|(?![а-яa-z]))\s*/gi, '$1улица ')
+        .replace(/(^|\s)бл(?:\.|(?![а-яa-z]))\s*/gi, '$1блок ')
+        .replace(/(^|\s)вх(?:\.|(?![а-яa-z]))\s*/gi, '$1вход ')
+        .replace(/(^|\s)кв(?:\.|(?![а-яa-z]))\s*/gi, '$1квартал ')
         .replace(/\s+/g, ' ')
         .trim();
     }
@@ -3117,13 +2996,11 @@
       resultsEl.innerHTML = '<div class="nav-result-item">Търсене...</div>';
 
       try {
-        const bias = `&viewbox=${(currentPos.lng - 0.8).toFixed(3)},${(currentPos.lat + 0.6).toFixed(3)},${(currentPos.lng + 0.8).toFixed(3)},${(currentPos.lat - 0.6).toFixed(3)}`;
+        const bias = hasRealFix
+          ? `&viewbox=${(currentPos.lng - 0.8).toFixed(3)},${(currentPos.lat + 0.6).toFixed(3)},${(currentPos.lng + 0.8).toFixed(3)},${(currentPos.lat - 0.6).toFixed(3)}`
+          : '';
         const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=bg&accept-language=bg&limit=6${bias}&q=${encodeURIComponent(q)}`;
-        const fetchOpts = { headers: { 'Accept': 'application/json' } };
-        const timeoutSig = createTimeoutSignal(15000);
-        if (timeoutSig) fetchOpts.signal = timeoutSig;
-
-        const res = await fetch(url, fetchOpts);
+        const res = await fetchWithTimeout(url, { headers: { 'Accept': 'application/json' } }, 15000);
         const places = await res.json();
 
         if (!Array.isArray(places) || places.length === 0) {
@@ -3140,17 +3017,21 @@
           const item = document.createElement('div');
           item.className = 'nav-result-item';
           const shortName = String(p.display_name || '').split(',').slice(0, 3).join(',');
-          const distKm = (getDistanceMeters(currentPos.lat, currentPos.lng, latNum, lonNum) / 1000).toFixed(1);
 
           const strongEl = document.createElement('strong');
           strongEl.textContent = shortName;
 
-          const distSpan = document.createElement('span');
-          distSpan.style.color = '#38bdf8';
-          distSpan.style.fontSize = '11px';
-          distSpan.textContent = ` (~${distKm} км)`;
+          item.appendChild(strongEl);
 
-          item.append(strongEl, distSpan);
+          if (hasRealFix) {
+            const distKm = (getDistanceMeters(currentPos.lat, currentPos.lng, latNum, lonNum) / 1000).toFixed(1);
+            const distSpan = document.createElement('span');
+            distSpan.style.color = '#38bdf8';
+            distSpan.style.fontSize = '11px';
+            distSpan.textContent = ` (~${distKm} км)`;
+            item.appendChild(distSpan);
+          }
+
           item.addEventListener('click', () => startNavigation(latNum, lonNum, shortName));
           resultsEl.appendChild(item);
         });
@@ -3198,7 +3079,6 @@
       activeRouteColor = route.tagType === 'shortest' ? '#fbbf24' : '#38bdf8';
 
       setRouteGeoJson(route.geometry, activeRouteColor);
-      setTrafficOverlayGeoJson(buildTrafficSegmentsGeoJson(route));
 
       routeSteps = [];
       if (route.legs) {
@@ -3225,6 +3105,11 @@
     }
 
     async function startNavigation(destLat, destLng, label) {
+      if (!hasRealFix) {
+        alert('Няма реален GPS сигнал. Включи GPS и изчакай точна позиция или стартирай „Тест“.');
+        return;
+      }
+
       activeDest = { lat: destLat, lng: destLng, label };
       document.getElementById('navPanel').classList.remove('visible');
       document.getElementById('btnNav').classList.remove('active');
@@ -3242,7 +3127,7 @@
 
       try {
         const url = `https://router.project-osrm.org/route/v1/driving/${currentPos.lng},${currentPos.lat};${destLng},${destLat}?overview=full&geometries=geojson&steps=true&alternatives=true`;
-        const res = await fetch(url);
+        const res = await fetchWithTimeout(url, {}, 10000);
         const data = await res.json();
         if (!data.routes || data.routes.length === 0) {
           document.getElementById('routeStats').textContent = 'Не е намерен маршрут.';
@@ -3318,7 +3203,6 @@
       document.getElementById('routeAltRow').innerHTML = '';
       syncSimControlsOffset();
       setRouteGeoJson(null);
-      setTrafficOverlayGeoJson({ type: 'FeatureCollection', features: [] });
       if (destMarker) {
         destMarker.remove();
         destMarker = null;
@@ -3357,7 +3241,7 @@
       };
       cameras.push(cam);
       saveCamsStorage();
-      renderCameras(true);
+      renderCameras();
       await pushLiveSignalToCloud(cam, false);
       const label = type === 'police' ? 'полиция' : (type === 'hazard' ? 'опасност' : 'задръстване');
       speakBg(`Сигналът за ${label} е добавен.`, true);
@@ -3399,7 +3283,7 @@
 
       cameras.push(newCam);
       saveCamsStorage();
-      renderCameras(true);
+      renderCameras();
       if (TEMPORARY_SIGNAL_TYPES.has(newCam.type)) {
         await pushLiveSignalToCloud(newCam, false);
       }
