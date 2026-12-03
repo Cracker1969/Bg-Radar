@@ -413,7 +413,7 @@
       display: flex; align-items: center; justify-content: center;
       pointer-events: none;
     }
-    .car-arrow-inner {
+    .car-arrow-inner { transition: transform 0.9s linear; will-change: transform;
       width: 40px; height: 40px;
       display: flex; align-items: center; justify-content: center;
       transition: transform 0.12s linear;
@@ -555,6 +555,8 @@
         <button id="btnVoiceTest" class="btn-small-pill" onclick="testVoice()">▶ Проба</button>
         <button id="btnSound" class="btn-small-pill" onclick="toggleSound()">🔊 Звук: ВКЛ</button>
         <button class="btn-small-pill" data-close="1" onclick="openSectionsBuilder()">📏 Отсечки</button>
+        <button class="btn-small-pill" style="border-color:#ef4444;color:#fca5a5" onclick="exitApp()">⏻ Изход</button>
+        <button id="btnLite" class="btn-small-pill" onclick="toggleLite()">⚡ Лек режим</button>
         <button id="btnOfflineMap" class="btn-small-pill" data-close="1" onclick="downloadOfflineMap()">⬇️ Офлайн карта</button>
         <button id="btnUpdateCams" class="btn-small-pill" data-close="1" onclick="updateNewCameras()">🆕 Нови камери</button>
       </div>
@@ -680,6 +682,80 @@
       if (e.target.closest('[data-close]')) { closeFabPanel(); return; }
       if (!e.target.closest('#fabPanel')) closeFabPanel();
     });
+
+    const LITE_KEY = 'bg_radar_lite_v1';
+    function detectLowEnd() {
+      const mem = navigator.deviceMemory || 4;
+      const cores = navigator.hardwareConcurrency || 8;
+      const m = /Android\s(\d+)/.exec(navigator.userAgent);
+      return mem <= 3 || cores <= 4 || (m && parseInt(m[1], 10) <= 8);
+    }
+    let liteMode = (() => {
+      try { const v = localStorage.getItem(LITE_KEY); if (v === '1') return true; if (v === '0') return false; } catch (e) {}
+      return detectLowEnd();
+    })();
+
+    function applyLiteMode() {
+      MAX_CAM_MARKERS = liteMode ? 70 : 200;
+      const btn = document.getElementById('btnLite');
+      if (btn) btn.textContent = liteMode ? '⚡ Лек: ВКЛ' : '⚡ Лек: ИЗКЛ';
+      if (!map) return;
+      try {
+        const st = map.getStyle();
+        (st && st.layers || []).forEach(l => {
+          const heavy = l.type === 'fill-extrusion' || /poi|housenumber|building-3d/i.test(l.id);
+          if (!heavy) return;
+          map.setLayoutProperty(l.id, 'visibility', liteMode ? 'none' : 'visible');
+        });
+      } catch (e) {}
+      renderCameras(true);
+    }
+
+    function toggleLite() {
+      liteMode = !liteMode;
+      try { localStorage.setItem(LITE_KEY, liteMode ? '1' : '0'); } catch (e) {}
+      applyLiteMode();
+    }
+
+    // плавно движение на колата между GPS позициите (като при Waze)
+    let carAnim = null, carShown = null, arrowAngleAcc = null;
+    function animateCarTo(lng, lat, durMs) {
+      if (!carMarker) return;
+      if (!carShown || durMs < 60 || getDistanceMeters(carShown.lat, carShown.lng, lat, lng) > 300) {
+        carShown = { lng, lat };
+        carMarker.setLngLat([lng, lat]);
+        return;
+      }
+      if (carAnim) cancelAnimationFrame(carAnim);
+      const from = { ...carShown };
+      const t0 = performance.now();
+      let lastDraw = 0;
+      const step = (now) => {
+        const k = Math.min(1, (now - t0) / durMs);
+        if (now - lastDraw >= (liteMode ? 33 : 16) || k === 1) {
+          lastDraw = now;
+          carShown = { lng: from.lng + (lng - from.lng) * k, lat: from.lat + (lat - from.lat) * k };
+          carMarker.setLngLat([carShown.lng, carShown.lat]);
+        }
+        carAnim = k < 1 ? requestAnimationFrame(step) : null;
+      };
+      carAnim = requestAnimationFrame(step);
+    }
+
+    function exitApp() {
+      if (!confirm('Изход от приложението?')) return;
+      try { sendOnlineHeartbeat(true); } catch (e) {}
+      try { removeMySharedLocation(); } catch (e) {}
+      try { if (gpsWatchId !== null) { navigator.geolocation.clearWatch(gpsWatchId); gpsWatchId = null; } } catch (e) {}
+      try { if (simInterval) { clearInterval(simInterval); simInterval = null; } } catch (e) {}
+      try { if (wakeLockSentinel) { wakeLockSentinel.release(); wakeLockSentinel = null; } } catch (e) {}
+      try { speechQueue = []; if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
+      try { if (currentAudioObj) currentAudioObj.pause(); } catch (e) {}
+      try { if (map) map.remove(); } catch (e) {}
+      window.close();
+      // ако браузърът не позволи затваряне на раздела – излизаме от приложението на празна страница
+      setTimeout(() => { location.replace('about:blank'); }, 250);
+    }
 
     function updateOfflineBanner() {
       const b = document.getElementById('offBanner');
@@ -1638,6 +1714,8 @@
       }
     }
 
+    let lastRouteDrawT = 0;
+    let lastFixGap = 0;
     function trimRouteBehindPosition(lat, lng) {
       if (!Array.isArray(activeRouteCoords) || activeRouteCoords.length < 2) return;
       const closest = findClosestOnPolyline(lat, lng, activeRouteCoords);
@@ -1647,7 +1725,16 @@
       const remaining = [snapPt, ...activeRouteCoords.slice(closest.segIdx + 1)];
       if (remaining.length >= 2) {
         activeRouteCoords = remaining;
-        setRouteGeoJson({ type: 'LineString', coordinates: activeRouteCoords }, activeRouteColor);
+        const nowT = Date.now();
+        if (nowT - lastRouteDrawT > (liteMode ? 2500 : 1200)) {
+          lastRouteDrawT = nowT;
+          let draw = activeRouteCoords;
+          if (draw.length > 1200) {
+            const k = Math.ceil(draw.length / 1200);
+            draw = draw.filter((_, i) => i % k === 0 || i === draw.length - 1);
+          }
+          setRouteGeoJson({ type: 'LineString', coordinates: draw }, activeRouteColor);
+        }
       }
     }
 
@@ -2676,10 +2763,18 @@
       });
 
       map.on('click', handleMapTap);
+      map.on('move', () => {
+        if (followMode && carMarker) {
+          const c = map.getCenter();
+          carMarker.setLngLat([c.lng, c.lat]);
+          carShown = { lng: c.lng, lat: c.lat };
+        }
+      });
       map.on('idle', scheduleRoadSnap);
       map.on('moveend', scheduleCamRender);
 
       map.on('load', () => {
+        applyLiteMode();
         if (!map.getSource('route-src')) {
           map.addSource('route-src', {
             type: 'geojson',
@@ -2903,7 +2998,8 @@
     }
 
     const camMarkerMap = new Map();   // id -> { marker, key, popup }
-    const MAX_CAM_MARKERS = 200;
+    let MAX_CAM_MARKERS = 200;
+    let lastRenderView = null;
     let camRenderTimer = null;
     let lastSnapRunT = 0;
 
@@ -2927,6 +3023,12 @@
       const cc = document.getElementById('camCount');
       if (cc) cc.textContent = `(${cameras.length})`;
       if (!map) return;
+
+      const vc = map.getCenter();
+      const vz = Math.round(map.getZoom() * 2);
+      if (!force && lastRenderView && lastRenderView.z === vz && lastRenderView.n === cameras.length &&
+          getDistanceMeters(vc.lat, vc.lng, lastRenderView.lat, lastRenderView.lng) < 120) return;
+      lastRenderView = { lat: vc.lat, lng: vc.lng, z: vz, n: cameras.length };
 
       // само камерите в/около екрана (по-малко DOM = по-леко на слаби телефони)
       const bnd = map.getBounds();
@@ -3271,26 +3373,49 @@
       const dispLat = (routeAligned && closestOnRoute.distMeters < 20 && isActuallyMoving) ? closestOnRoute.lat : lat;
       const dispLng = (routeAligned && closestOnRoute.distMeters < 20 && isActuallyMoving) ? closestOnRoute.lng : lng;
 
+      lastFixGap = prevPosTime ? (now - prevPosTime) : 0;
       prevPos = { lat, lng };
       prevPosTime = now;
       currentPos = { lat, lng };
       currentSpeed = roundedSpeed;
 
-      if (carMarker) {
-        carMarker.setLngLat([dispLng, dispLat]);
+      const fixDur = Math.max(0, Math.min(1100, lastFixGap));
+      // къде ще е колата до следващата GPS позиция (за да не спира между две позиции)
+      let tgtLat = dispLat, tgtLng = dispLng;
+      if (fixDur >= 120 && roundedSpeed >= 6 && !simInterval) {
+        const dm = (roundedSpeed / 3.6) * (fixDur / 1000);
+        const hr = currentHeading * Math.PI / 180;
+        tgtLat = dispLat + (dm * Math.cos(hr)) / 111320;
+        tgtLng = dispLng + (dm * Math.sin(hr)) / (111320 * Math.max(0.2, Math.cos(dispLat * Math.PI / 180)));
       }
+      if (!followMode) animateCarTo(tgtLng, tgtLat, fixDur);
 
       const arrowEl = document.getElementById('carArrowInner');
       if (arrowEl) {
-        arrowEl.style.transform = is3D ? 'rotate(0deg)' : `rotate(${currentHeading.toFixed(1)}deg)`;
+        if (is3D) {
+          arrowEl.style.transform = 'rotate(0deg)';
+          arrowAngleAcc = null;
+        } else {
+          if (arrowAngleAcc === null) arrowAngleAcc = currentHeading;
+          const dlt = ((currentHeading - (arrowAngleAcc % 360) + 540) % 360) - 180;
+          arrowAngleAcc += dlt;
+          arrowEl.style.transform = `rotate(${arrowAngleAcc.toFixed(1)}deg)`;
+        }
       }
 
       if (map && followMode) {
-        map.jumpTo({
-          center: [dispLng, dispLat],
-          bearing: is3D ? currentHeading : 0,
-          pitch: is3D ? 58 : 0
-        });
+        if (fixDur < 40) {
+          map.jumpTo({ center: [dispLng, dispLat], bearing: is3D ? currentHeading : 0, pitch: is3D ? 58 : 0 });
+        } else {
+          map.easeTo({
+            center: [tgtLng, tgtLat],
+            bearing: is3D ? currentHeading : 0,
+            pitch: is3D ? 58 : 0,
+            duration: fixDur,
+            easing: t => t,
+            essential: true
+          });
+        }
       }
 
       const speedEl = document.getElementById('speedVal');
