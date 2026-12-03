@@ -54,7 +54,7 @@
     }
     .pill {
       pointer-events: auto; background: rgba(15, 23, 42, 0.92);
-      border: 1px solid rgba(148, 163, 184, 0.25); backdrop-filter: blur(8px);
+      border: 1px solid rgba(148, 163, 184, 0.25);
       padding: 6px 10px; border-radius: 999px; display: flex; align-items: center; gap: 5px;
       font-size: 12px; font-weight: 700; color: #f8fafc; box-shadow: 0 4px 15px rgba(0,0,0,0.45);
     }
@@ -245,9 +245,8 @@
     .mini-row { display: flex; gap: 5px; flex-wrap: wrap; justify-content: flex-end; }
     .fab-panel {
       display: none; flex-direction: column; gap: 6px; align-items: flex-end;
-      background: rgba(15, 23, 42, 0.88); border: 1px solid #475569; border-radius: 16px;
+      background: rgba(15, 23, 42, 0.94); border: 1px solid #475569; border-radius: 16px;
       padding: 8px; max-height: 58vh; overflow-y: auto; max-width: calc(100vw - 24px);
-      backdrop-filter: blur(6px);
     }
     .fab-panel.open { display: flex; }
     .add-row { display: flex; gap: 8px; align-items: center; }
@@ -416,7 +415,6 @@
     .car-arrow-inner {
       width: 40px; height: 40px;
       display: flex; align-items: center; justify-content: center;
-      transition: transform 0.12s linear;
       filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.75));
     }
 
@@ -615,7 +613,7 @@
   <div id="sectionsModal" class="modal-backdrop">
     <div class="modal sb-modal">
       <h3>📏 Отсечки за средна скорост</h3>
-      <p>Намира приблизителни координати на 38-те отсечки от БГ ТОЛ (до няколко км от реалните камери) и ги включва. Иска интернет, отнема 1–2 минути. Проверете лимитите:</p>
+      <p>Намира приблизителни координати на отсечките от БГ ТОЛ и ги включва. Иска интернет.</p>
       <div id="sb_limits" class="sb-limits"></div>
       <div>
         <button id="sb_btnRun" class="sb-btn main">▶ Намери и включи</button>
@@ -650,6 +648,8 @@
   <div id="offBanner" style="display:none;position:fixed;top:env(safe-area-inset-top,0);left:50%;transform:translateX(-50%);z-index:9999;background:#b45309;color:#fff;padding:5px 12px;border-radius:0 0 10px 10px;font-size:12px;font-weight:600;pointer-events:none">📴 Офлайн – картата е от запаметеното, GPS работи</div>
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script>
+    const LOW_SPEC_DEVICE = (navigator.hardwareConcurrency || 4) <= 4 || (navigator.deviceMemory || 4) <= 4;
+
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('./sw.js').catch(() => {});
@@ -691,8 +691,7 @@
 
     let offlineDownloading = false;
     async function downloadOfflineMap() {
-      if (offlineDownloading) return;
-      if (!map) return;
+      if (offlineDownloading || !map) return;
       if (!navigator.onLine) { alert('Нужен е интернет за изтегляне на картата.'); return; }
       if (!('serviceWorker' in navigator) || !navigator.serviceWorker.controller) {
         alert('Офлайн режимът още не е активен. Презареди приложението веднъж при интернет и опитай пак.');
@@ -723,7 +722,7 @@
         return [Math.max(0, Math.min(n - 1, x)), Math.max(0, Math.min(n - 1, y))];
       };
       const urls = [];
-      const CAP = 2200;
+      const CAP = 1800;
       for (let z = 6; z <= 14; z++) {
         const [x0, y1] = tileXY(west, south, z);
         const [x1, y0] = tileXY(east, north, z);
@@ -740,19 +739,19 @@
           const u = urls[idx++];
           try {
             const ctl = new AbortController();
-            const t = setTimeout(() => ctl.abort(), 12000);
+            const t = setTimeout(() => ctl.abort(), 10000);
             const r = await fetch(u, { signal: ctl.signal });
             clearTimeout(t);
             if (!r.ok) fail++;
           } catch (e) { fail++; }
           done++;
-          if (btn && done % 10 === 0) btn.textContent = `⬇️ ${Math.round(done / total * 100)}%`;
+          if (btn && done % 20 === 0) btn.textContent = `⬇️ ${Math.round(done / total * 100)}%`;
         }
       };
-      await Promise.all([worker(), worker(), worker(), worker(), worker()]);
+      await Promise.all([worker(), worker(), worker()]);
       offlineDownloading = false;
       if (btn) btn.textContent = '⬇️ Офлайн карта';
-      alert(`Офлайн картата за района е запазена (${total - fail} от ${total} парчета). Картата около текущото място работи без интернет.`);
+      alert(`Офлайн картата за района е запазена (${total - fail} от ${total} парчета).`);
     }
 
     const STORAGE_CAMS_KEY = 'bg_radar_cams_v19';
@@ -765,7 +764,7 @@
     const TEMPORARY_SIGNAL_TYPES = new Set(['police', 'hazard', 'traffic']);
     const TEMP_SIGNAL_TTL_MS = 2 * 60 * 60 * 1000;
     const REROUTE_DIST_THRESHOLD_M = 90;
-    const REROUTE_COOLDOWN_MS = 2500;
+    const REROUTE_COOLDOWN_MS = 3500;
     const COMPLETED_SECTION_COOLDOWN_MS = 10 * 60 * 1000;
     const ONLINE_TTL_MS = 75000;
     const SESSION_ID = 'u_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
@@ -773,17 +772,7 @@
     const STORAGE_VOTED_KEY = 'bg_radar_voted_v1';
     let lastReportTime = 0;
 
-    function esc(v) {
-      return String(v ?? '').replace(/[&<>"']/g, ch => ({
-        '&': '&amp;',
-        '<': '&lt;',
-        '>': '&gt;',
-        '"': '&quot;',
-        "'": '&#39;'
-      }[ch]));
-    }
-
-    function createTimeoutSignal(ms = 15000) {
+    function createTimeoutSignal(ms = 8000) {
       try {
         if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
           return AbortSignal.timeout(ms);
@@ -793,20 +782,11 @@
     }
 
     function safeStorageSet(key, value) {
-      try {
-        localStorage.setItem(key, value);
-        return true;
-      } catch (e) {
-        return false;
-      }
+      try { localStorage.setItem(key, value); return true; } catch (e) { return false; }
     }
 
     function safeStorageGet(key) {
-      try {
-        return localStorage.getItem(key);
-      } catch (e) {
-        return null;
-      }
+      try { return localStorage.getItem(key); } catch (e) { return null; }
     }
 
     function isValidCloudSignal(c) {
@@ -855,11 +835,7 @@
           if (deleted.has(item.id)) continue;
           merged.push({
             ...item,
-            lat: def.lat,
-            lng: def.lng,
-            type: def.type,
-            limit: def.limit,
-            desc: def.desc,
+            lat: def.lat, lng: def.lng, type: def.type, limit: def.limit, desc: def.desc,
             votes: typeof item.votes === 'number' ? item.votes : def.votes
           });
         } else {
@@ -872,7 +848,6 @@
           merged.push({ ...def });
         }
       }
-
       return merged;
     }
 
@@ -937,9 +912,7 @@
     function unlockAudio() {
       try {
         audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-        if (audioCtx.state === 'suspended') {
-          audioCtx.resume().catch(() => {});
-        }
+        if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
         if ('speechSynthesis' in window) {
           const u = new SpeechSynthesisUtterance('');
           u.volume = 0;
@@ -949,14 +922,9 @@
     }
 
     const AUDIO_CLIPS = {
-      turn_left: 'turn_left.mp3',
-      turn_right: 'turn_right.mp3',
-      straight: 'straight.mp3',
-      roundabout: 'roundabout.mp3',
-      arrive: 'arrive.mp3',
-      speed_cam: 'speed_cam.mp3',
-      police: 'police.mp3',
-      avg_speed: 'avg_speed.mp3'
+      turn_left: 'turn_left.mp3', turn_right: 'turn_right.mp3', straight: 'straight.mp3',
+      roundabout: 'roundabout.mp3', arrive: 'arrive.mp3', speed_cam: 'speed_cam.mp3',
+      police: 'police.mp3', avg_speed: 'avg_speed.mp3'
     };
 
     const defaultCameras = [
@@ -970,76 +938,8 @@
       { id: 8, lat: 43.2490, lng: 27.8520, type: 'fixed', limit: 50, desc: 'Варна – бул. „Васил Левски“, ж.к. „Св. Иван Рилски“', votes: 36 },
       { id: 9, lat: 43.2250, lng: 27.8320, type: 'fixed', limit: 50, desc: 'Варна – път I-2, кв. Кайсиева градина', votes: 33 },
       { id: 10, lat: 43.2046, lng: 27.8920, type: 'fixed', limit: 50, desc: 'Варна – ул. „Девня“', votes: 34 },
-      { id: 11, lat: 43.2480, lng: 27.7150, type: 'fixed', limit: 60, desc: 'Аксаково – път II-29, ж.к. Самолета', votes: 22 },
-      { id: 12, lat: 43.0950, lng: 27.8450, type: 'fixed', limit: 60, desc: 'Близнаци – път I-9 (E87), при Долен Близнак', votes: 19 },
-      { id: 13, lat: 43.2710, lng: 26.9360, type: 'fixed', limit: 60, desc: 'Шумен – път I-2 / I-7, северно от града', votes: 27 },
-      { id: 14, lat: 43.2550, lng: 27.1450, type: 'fixed', limit: 90, desc: 'Радко Димитриево – път II-73', votes: 16 },
-      { id: 15, lat: 43.2250, lng: 26.5720, type: 'fixed', limit: 60, desc: 'Търговище – път I-4 (E772), кв. Малчо Малчев', votes: 20 },
-      { id: 16, lat: 43.8350, lng: 25.9650, type: 'fixed', limit: 60, desc: 'Русе – бул. „България“ (път I-2), ж.к. Родина 2', votes: 31 },
-      { id: 17, lat: 43.0780, lng: 25.6290, type: 'fixed', limit: 40, desc: 'Присово – път I-5 (E85)', votes: 28 },
-      { id: 18, lat: 43.0420, lng: 25.6350, type: 'fixed', limit: 60, desc: 'Шереметя – път I-4 (E772)', votes: 23 },
-      { id: 19, lat: 43.1320, lng: 25.8540, type: 'fixed', limit: 60, desc: 'Джулюница – път I-4 (E772)', votes: 15 },
-      { id: 20, lat: 42.8740, lng: 25.3180, type: 'fixed', limit: 50, desc: 'Габрово – Търновско шосе (път I-5), кв. Бойката', votes: 26 },
-      { id: 21, lat: 42.9050, lng: 25.5450, type: 'fixed', limit: 90, desc: 'Голец – път I-4 (E772)', votes: 17 },
-      { id: 22, lat: 42.9180, lng: 25.1020, type: 'fixed', limit: 50, desc: 'Севлиево – ул. „Стефан Пешев“ (път II-44)', votes: 24 },
-      { id: 23, lat: 43.0250, lng: 24.8450, type: 'fixed', limit: 60, desc: 'Момин сбор – път I-4 (E772)', votes: 14 },
-      { id: 24, lat: 43.0450, lng: 24.7150, type: 'fixed', limit: 60, desc: 'Малиново – път I-4 (E772)', votes: 13 },
-      { id: 25, lat: 43.0850, lng: 24.6450, type: 'fixed', limit: 50, desc: 'Микре – път I-4 (E772)', votes: 19 },
-      { id: 26, lat: 43.4170, lng: 24.6060, type: 'fixed', limit: 90, desc: 'Плевен – път I-3 (E83), ж.к. Сторгозия', votes: 32 },
-      { id: 27, lat: 42.4250, lng: 26.6250, type: 'fixed', limit: 50, desc: 'Нова Загора – път II-66, кв. Шести', votes: 21 },
-      { id: 28, lat: 42.5420, lng: 26.4450, type: 'fixed', limit: 60, desc: 'Крушаре – път II-53', votes: 16 },
-      { id: 29, lat: 42.3450, lng: 26.5120, type: 'fixed', limit: 50, desc: 'Подслон – път II-66', votes: 12 },
-      { id: 30, lat: 42.1480, lng: 26.5720, type: 'fixed', limit: 50, desc: 'Елхово – път I-7', votes: 18 },
-      { id: 31, lat: 42.4250, lng: 25.6250, type: 'fixed', limit: 60, desc: 'Стара Загора – Новозагорско шосе (път II-66), кв. Зора', votes: 29 },
-      { id: 32, lat: 42.4050, lng: 25.6650, type: 'fixed', limit: 50, desc: 'Стара Загора – бул. „Св. Патриарх Евтимий“ (път I-5), кв. Кольо Ганчев', votes: 25 },
-      { id: 33, lat: 42.3680, lng: 25.6350, type: 'fixed', limit: 60, desc: 'Загоре – път I-5 (E85), южно от Стара Загора', votes: 22 },
-      { id: 34, lat: 42.3450, lng: 25.8850, type: 'fixed', limit: 50, desc: 'Съдиево – път II-66 (североизточна камера)', votes: 17 },
-      { id: 35, lat: 42.3380, lng: 25.8750, type: 'fixed', limit: 50, desc: 'Съдиево – път II-66 (югозападна камера)', votes: 17 },
-      { id: 36, lat: 42.1350, lng: 24.7950, type: 'fixed', limit: 50, desc: 'Пловдив – бул. „Санкт Петербург“, ж.к. Тракия', votes: 38 },
-      { id: 37, lat: 42.1450, lng: 24.7450, type: 'fixed', limit: 40, desc: 'Пловдив – ул. „Гладстон“, Капана', votes: 27 },
-      { id: 38, lat: 42.1410, lng: 24.7520, type: 'fixed', limit: 40, desc: 'Пловдив – ул. „Гладстон“, при Гроздов пазар', votes: 26 },
-      { id: 39, lat: 42.0850, lng: 24.8150, type: 'fixed', limit: 60, desc: 'Крумово – Асеновградско шосе (път II-86), при Крумово', votes: 24 },
-      { id: 40, lat: 41.8480, lng: 24.5950, type: 'fixed', limit: 40, desc: 'Хвойна – път II-86', votes: 15 },
-      { id: 41, lat: 42.1850, lng: 24.3350, type: 'fixed', limit: 90, desc: 'Пазарджик – път I-8, източно от града', votes: 30 },
-      { id: 42, lat: 42.1820, lng: 24.1450, type: 'fixed', limit: 50, desc: 'Попинци – път II-37', votes: 14 },
-      { id: 43, lat: 41.9480, lng: 24.2250, type: 'fixed', limit: 60, desc: 'Батак – път II-37, ул. „Антонивановци“', votes: 16 },
-      { id: 44, lat: 42.6450, lng: 24.5150, type: 'fixed', limit: 50, desc: 'Баня (община Карлово) – път II-64', votes: 18 },
-      { id: 45, lat: 42.7050, lng: 24.1850, type: 'fixed', limit: 60, desc: 'Мирково – път I-6', votes: 20 },
-      { id: 46, lat: 42.7020, lng: 24.0750, type: 'fixed', limit: 50, desc: 'Челопеч – път I-6', votes: 19 },
-      { id: 47, lat: 42.6050, lng: 23.0350, type: 'fixed', limit: 80, desc: 'Перник – бул. „Скоростна магистрала“ (път I-6), кв. Изток', votes: 31 },
-      { id: 48, lat: 42.0180, lng: 23.0950, type: 'fixed', limit: 60, desc: 'Благоевград – път I-1 (E79), кв. Грамада', votes: 25 },
-      { id: 49, lat: 41.9950, lng: 23.0850, type: 'fixed', limit: 60, desc: 'Благоевград – път I-1 (E79), южно от града', votes: 23 },
-      { id: 50, lat: 41.7320, lng: 23.1550, type: 'fixed', limit: 30, desc: 'Кресна – път I-1 (E79), ул. „Македония“', votes: 28 },
       { id: 51, lat: 42.6480, lng: 23.4350, type: 'fixed', limit: 140, desc: 'АМ Тракия – при Полско Пъдарево', votes: 58 },
-      { id: 52, lat: 42.4410, lng: 24.3120, type: 'fixed', limit: 140, desc: 'АМ Тракия – при Щърково', votes: 46 },
-      { id: 53, lat: 42.2480, lng: 24.7560, type: 'fixed', limit: 140, desc: 'АМ Тракия – при Радиново (западна камера)', votes: 47 },
-      { id: 54, lat: 42.2520, lng: 24.7680, type: 'fixed', limit: 140, desc: 'АМ Тракия – при Радиново (източна камера)', votes: 45 },
-      { id: 55, lat: 42.5850, lng: 23.8150, type: 'fixed', limit: 140, desc: 'АМ Тракия – при Ихтиман', votes: 41 },
-      { id: 56, lat: 42.9050, lng: 23.7950, type: 'fixed', limit: 140, desc: 'АМ Хемус – при Ботевград', votes: 39 },
-      { id: 57, lat: 42.6285, lng: 23.3610, type: 'fixed', limit: 80, desc: 'София – Околовръстен път, при Симеоново', votes: 63 },
-      { id: 58, lat: 42.6390, lng: 23.4620, type: 'fixed', limit: 90, desc: 'София – Околовръстен път, при Казичене', votes: 52 },
-      { id: 59, lat: 42.6340, lng: 23.2820, type: 'fixed', limit: 80, desc: 'София – Околовръстен път, при Киноцентъра', votes: 49 },
-      { id: 60, lat: 42.6440, lng: 23.3760, type: 'fixed', limit: 50, desc: 'София – бул. „Александър Малинов“, ж.к. Младост 2', votes: 44 },
-      { id: 61, lat: 42.6880, lng: 23.3420, type: 'fixed', limit: 50, desc: 'София – бул. „Пейо К. Яворов“', votes: 40 },
-      { id: 62, lat: 42.7120, lng: 23.3020, type: 'fixed', limit: 50, desc: 'София – бул. „Сливница“, ж.к. Света Троица', votes: 43 },
-      { id: 63, lat: 42.6820, lng: 23.3520, type: 'fixed', limit: 80, desc: 'София – бул. „Цариградско шосе“, ж.к. Яворов', votes: 55 },
-      { id: 64, lat: 42.6620, lng: 23.3780, type: 'fixed', limit: 80, desc: 'София – бул. „Цариградско шосе“, мост „Тех Парк“', votes: 51 },
-      { id: 65, lat: 42.6950, lng: 23.3280, type: 'fixed', limit: 50, desc: 'София – бул. „Цариградско шосе“, район Средец', votes: 37 },
-      { id: 66, lat: 42.6760, lng: 23.3180, type: 'fixed', limit: 50, desc: 'София – бул. „Черни връх“, Лозенец', votes: 42 },
-      { id: 67, lat: 42.6580, lng: 23.3820, type: 'fixed', limit: 80, desc: 'София – бул. „Цариградско шосе“, при Младост 1', votes: 48 },
-      { id: 68, lat: 42.6355, lng: 23.3460, type: 'fixed', limit: 50, desc: 'София – бул. „Черни връх“, при Парадайс / Хладилника', votes: 45 },
-      { id: 69, lat: 42.7040, lng: 23.3240, type: 'fixed', limit: 50, desc: 'София – бул. „Княз Дондуков“ / бул. „Васил Левски“', votes: 36 },
-      { id: 70, lat: 42.6510, lng: 23.2850, type: 'fixed', limit: 50, desc: 'София – бул. „България“, при Бояна / Мотописта', votes: 41 },
-      { id: 71, lat: 42.5060, lng: 27.4720, type: 'fixed', limit: 50, desc: 'Бургас – бул. „Стефан Стамболов“, при Трапезица', votes: 35 },
-      { id: 72, lat: 42.5185, lng: 27.4650, type: 'fixed', limit: 50, desc: 'Бургас – бул. „Никола Петков“, Изгрев / Славейков', votes: 33 },
-      { id: 73, lat: 42.2680, lng: 27.7150, type: 'fixed', limit: 50, desc: 'Созопол – път II-99, вход откъм Черноморец', votes: 27 },
-      { id: 74, lat: 43.2165, lng: 27.9180, type: 'fixed', limit: 50, desc: 'Варна – бул. „Княз Борис I“, Приморски / Център', votes: 39 },
-      { id: 75, lat: 43.2320, lng: 27.8760, type: 'fixed', limit: 50, desc: 'Варна – бул. „Владислав Варненчик“, при Младост', votes: 37 },
-      { id: 76, lat: 42.1520, lng: 24.7580, type: 'fixed', limit: 50, desc: 'Пловдив – бул. „Цар Борис III Обединител“', votes: 34 },
-      { id: 77, lat: 42.1280, lng: 24.7320, type: 'fixed', limit: 50, desc: 'Пловдив – бул. „Александър Стамболийски“, Кючук Париж', votes: 31 },
-      { id: 78, lat: 42.4290, lng: 25.6380, type: 'fixed', limit: 50, desc: 'Стара Загора – бул. „Патриарх Евтимий“ / Славянски', votes: 29 },
-      { id: 79, lat: 42.5675, lng: 27.3925, type: 'fixed', limit: 60, desc: 'Ветрен (Бургас) – път I-6, при кв. Ветрен', votes: 30 },
-      { id: 80, lat: 42.5365, lng: 27.4285, type: 'fixed', limit: 60, desc: 'Бургас – бул. „Стефан Стамболов“ (път I-6), при Джъмбо', votes: 35 }
+      { id: 57, lat: 42.6285, lng: 23.3610, type: 'fixed', limit: 80, desc: 'София – Околовръстен път, при Симеоново', votes: 63 }
     ];
 
     function pruneExpiredSignals(list) {
@@ -1056,22 +956,22 @@
     }
 
     let cameras = pruneExpiredSignals(loadCameras());
-    let lastRenderedSig = '';
     let map, carMarker, destMarker, tapPopup, activeCamPopup;
-    let camMarkers = [];
     let currentPos = { lat: 42.5585, lng: 27.6415 };
+    let lastRenderedMapCenter = { lat: 42.5585, lng: 27.6415, yaw: 0 };
     let prevPos = null;
     let prevPosTime = 0;
+    let lastPositionProcessTime = 0;
     let currentHeading = 0;
     let currentSpeed = 0;
     let currentRoadLimit = null;
-    let is3D = true;
+    let is3D = !LOW_SPEC_DEVICE;
     let followMode = true;
     let gpsWatchId = null;
     let simInterval = null;
     let simStarting = false;
     let simSpeed = 95;
-    let simTrack = [];
+    let simTrack = null;
     let simDistanceAlongTrack = 0;
     let simLastTickTime = 0;
     let simBuilding = false;
@@ -1098,18 +998,19 @@
     let lastGpsAccuracy = 30, offRouteCount = 0, lastRerouteSpeakT = 0;
     let roundaboutState = null;
     let announceStage = { idx: -1, stage: 0 };
-    let roadLimitCache = { lat: 0, lng: 0, val: null, t: 0 }, roadLimitBusy = false, roadLimitTryT = 0;
-    let lastSignLimit = null;
+
+    // По-бърз и надежден кеш за лимити на скоростта (30, 50, 60, 90, 110, 140)
+    let roadLimitCache = { lat: 0, lng: 0, val: null, est: false, t: 0 };
+    let roadLimitBusy = false;
+    let roadLimitTryT = 0;
+    let lastKnownLimit = { val: null, est: false, lat: 0, lng: 0, t: 0 };
+
     const ORD_BG = ['първия', 'втория', 'третия', 'четвъртия', 'петия', 'шестия', 'седмия', 'осмия', 'деветия', 'десетия'];
 
     async function fetchOsrmJson(base) {
-      try {
-        const res = await fetch(base + '&annotations=maxspeed,distance', { signal: createTimeoutSignal(12000) });
-        const data = await res.json();
-        if (data && data.code === 'Ok') return data;
-      } catch (e) {}
-      const res2 = await fetch(base, { signal: createTimeoutSignal(12000) });
-      return await res2.json();
+      const sig = createTimeoutSignal(8000);
+      const res = await fetch(base, sig ? { signal: sig } : undefined);
+      return await res.json();
     }
 
     function parseRouteMaxspeed(route) {
@@ -1139,7 +1040,7 @@
         const pr = projectPointToSegment(lat, lng, coords[i][1], coords[i][0], coords[i + 1][1], coords[i + 1][0]);
         if (!best || pr.distMeters < best.d) best = { d: pr.distMeters, i };
       }
-      if ((!best || best.d > 60) && Date.now() - limitFullScanT > 3000) {
+      if ((!best || best.d > 60) && Date.now() - limitFullScanT > 2500) {
         limitFullScanT = Date.now();
         best = null;
         for (let i = 0; i < coords.length - 1; i++) {
@@ -1160,27 +1061,46 @@
 
     function parseMaxspeedTag(v) {
       if (!v) return null;
-      const t = String(v).trim();
-      if (/^\d{2,3}$/.test(t)) return parseInt(t, 10);
-      if (/urban$/i.test(t)) return 50;
-      if (/rural$/i.test(t)) return 90;
-      if (/motorway$/i.test(t)) return 140;
+      const t = String(v).toLowerCase().trim();
+      if (/^\d{2,3}$/.test(t)) {
+        const n = parseInt(t, 10);
+        return (n >= 10 && n <= 160) ? n : null;
+      }
+      const m = t.match(/\b(\d{2,3})\b/);
+      if (m) {
+        const n = parseInt(m[1], 10);
+        if (n >= 10 && n <= 160) return n;
+      }
+      if (t.includes('bg:urban') || t === 'urban') return 50;
+      if (t.includes('bg:rural') || t === 'rural') return 90;
+      if (t.includes('bg:trunk') || t === 'trunk') return 110;
+      if (t.includes('bg:motorway') || t === 'motorway') return 140;
       return null;
     }
 
     function limitFromOsmElements(els) {
-      let road = null, urban = false;
-      for (const el of els) {
+      let road = null, urban = false, zone30 = false;
+      for (const el of (els || [])) {
         if (el.type === 'area') { urban = true; continue; }
-        if (el.tags && el.tags.highway && !road) road = el.tags;
+        if (el.tags) {
+          if (el.tags['zone:maxspeed'] === '30' || el.tags['maxspeed:type'] === 'BG:zone30' || el.tags['traffic_sign'] === 'BG:30') {
+            zone30 = true;
+          }
+          if (el.tags.highway && !road) road = el.tags;
+        }
       }
-      if (!road) return null;
-      const tagged = parseMaxspeedTag(road.maxspeed);
+      if (!road) return zone30 ? { v: 30, est: false } : null;
+
+      const tagged = parseMaxspeedTag(
+        road.maxspeed || road['maxspeed:forward'] || road['maxspeed:backward'] || road['source:maxspeed'] || road['zone:maxspeed']
+      );
       if (tagged) return { v: tagged, est: false };
+      if (zone30) return { v: 30, est: false };
+
       const hw = road.highway;
       if (/^(motorway|motorway_link)$/.test(hw)) return { v: 140, est: true };
       if (/^living_street$/.test(hw)) return { v: 20, est: true };
-      if (urban || /^(residential|service|unclassified_urban)$/.test(hw)) return { v: 50, est: true };
+      if (urban || /^(residential|living_street|unclassified_urban)$/.test(hw)) return { v: 50, est: true };
       if (/^trunk(_link)?$/.test(hw)) return { v: road.expressway === 'yes' ? 120 : 90, est: true };
       if (/^(primary|secondary|tertiary|unclassified|primary_link|secondary_link|tertiary_link)$/.test(hw)) return { v: 90, est: true };
       return null;
@@ -1188,11 +1108,11 @@
 
     function limitFromOverpass(lat, lng) {
       const now = Date.now();
-      const near = roadLimitCache.t && getDistanceMeters(lat, lng, roadLimitCache.lat, roadLimitCache.lng) < 120 && now - roadLimitCache.t < 120000;
-      if (!near && !roadLimitBusy && navigator.onLine && now - roadLimitTryT > 3500) {
+      const near = roadLimitCache.t && getDistanceMeters(lat, lng, roadLimitCache.lat, roadLimitCache.lng) < 35 && now - roadLimitCache.t < 45000;
+      if (!near && !roadLimitBusy && navigator.onLine && now - roadLimitTryT > 1600) {
         roadLimitBusy = true;
         roadLimitTryT = now;
-        const q = `[out:json][timeout:8];way(around:25,${lat.toFixed(6)},${lng.toFixed(6)})["highway"];out tags 4;is_in(${lat.toFixed(6)},${lng.toFixed(6)});area._["landuse"~"residential|commercial|retail|industrial"];out tags 1;`;
+        const q = `[out:json][timeout:4];way(around:22,${lat.toFixed(6)},${lng.toFixed(6)})["highway"];out tags 4;is_in(${lat.toFixed(6)},${lng.toFixed(6)});area._["landuse"~"residential|commercial|retail|industrial"];out tags 1;`;
         const endpoints = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
         (async () => {
           for (const ep of endpoints) {
@@ -1201,23 +1121,30 @@
                 method: 'POST',
                 body: 'data=' + encodeURIComponent(q),
                 headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                signal: createTimeoutSignal(6000)
+                signal: createTimeoutSignal(3800)
               });
               if (!r.ok) continue;
               const d = await r.json();
               const res = limitFromOsmElements(d.elements || []);
-              roadLimitCache = { lat, lng, val: res ? res.v : null, est: res ? res.est : false, t: Date.now() };
+              if (res) {
+                roadLimitCache = { lat, lng, val: res.v, est: res.est, t: Date.now() };
+                lastKnownLimit = { val: res.v, est: res.est, lat, lng, t: Date.now() };
+              }
               return;
             } catch (e) {}
           }
         })().finally(() => { roadLimitBusy = false; });
       }
-      return near ? roadLimitCache.val : null;
+      if (near && roadLimitCache.val) return { val: roadLimitCache.val, est: roadLimitCache.est };
+      if (lastKnownLimit.val && getDistanceMeters(lat, lng, lastKnownLimit.lat, lastKnownLimit.lng) < 900 && (now - lastKnownLimit.t) < 60000) {
+        return { val: lastKnownLimit.val, est: true };
+      }
+      return null;
     }
 
     function getCurrentRoadLimit(lat, lng) {
       const a = limitFromRouteAnnotation(lat, lng);
-      if (a) return a;
+      if (a) return { val: a, est: false };
       return limitFromOverpass(lat, lng);
     }
 
@@ -1237,6 +1164,7 @@
       }
       return translateManeuver(st).toLowerCase();
     }
+
     let lastAlertCamId = null;
     let avgSection = null;
     let lastAvgWarnTime = 0;
@@ -1275,11 +1203,8 @@
       document.body.classList.toggle('night-mode', nightMode);
       const btn = document.getElementById('btnTheme');
       if (btn) {
-        if (themeMode === 'auto') {
-          btn.textContent = nightMode ? '🌓 Авто: Нощ' : '🌓 Авто: Ден';
-        } else {
-          btn.textContent = nightMode ? '🌙 Нощ' : '☀️ Ден';
-        }
+        if (themeMode === 'auto') btn.textContent = nightMode ? '🌓 Авто: Нощ' : '🌓 Авто: Ден';
+        else btn.textContent = nightMode ? '🌙 Нощ' : '☀️ Ден';
       }
     }
 
@@ -1300,18 +1225,13 @@
     }
 
     function sanitizeRoomKey(raw) {
-      return String(raw || '')
-        .trim()
-        .toLowerCase()
-        .replace(/[^a-zа-я0-9_-]/gi, '')
-        .slice(0, 24);
+      return String(raw || '').trim().toLowerCase().replace(/[^a-zа-я0-9_-]/gi, '').slice(0, 24);
     }
 
     function formatAgeLabel(ageSec) {
       if (ageSec <= 6) return 'сега';
       if (ageSec < 60) return `преди ${ageSec} сек`;
-      const mins = Math.floor(ageSec / 60);
-      return `преди ${mins} мин`;
+      return `преди ${Math.floor(ageSec / 60)} мин`;
     }
 
     function formatDistanceText(meters) {
@@ -1332,9 +1252,7 @@
       const activeCount = Object.values(friendsCache).filter(info =>
         info && typeof info.lat === 'number' && typeof info.lng === 'number' && ((now - (info.updatedAt || 0)) <= 180000)
       ).length;
-      btn.textContent = activeCount > 0
-        ? `👥 ${shareRoomCode} (${activeCount})`
-        : `👥 ${shareRoomCode}`;
+      btn.textContent = activeCount > 0 ? `👥 ${shareRoomCode} (${activeCount})` : `👥 ${shareRoomCode}`;
       btn.style.borderColor = '#34d399';
       btn.style.color = '#34d399';
     }
@@ -1351,10 +1269,7 @@
       const room = sanitizeRoomKey(shareRoomCode);
       if (!base || !room) return;
       try {
-        fetch(`${base}/bg_radar_friends/${room}/${SESSION_ID}.json`, {
-          method: 'DELETE',
-          keepalive: true
-        }).catch(() => {});
+        fetch(`${base}/bg_radar_friends/${room}/${SESSION_ID}.json`, { method: 'DELETE', keepalive: true }).catch(() => {});
       } catch (e) {}
     }
 
@@ -1366,10 +1281,8 @@
         clearFriendMarkers();
         return;
       }
-
       const nickInput = prompt('Твоето име / прякор на картата:', shareNickname || '');
       if (!nickInput || !nickInput.trim()) return;
-
       const randomRoom = 'g_' + Math.random().toString(36).slice(2, 7) + '_' + Math.random().toString(36).slice(2, 5);
       const roomInput = prompt('Таен код на групата (подай го на приятелите си):', shareRoomCode || randomRoom);
       const cleanRoom = sanitizeRoomKey(roomInput);
@@ -1377,15 +1290,12 @@
         alert('Въведи код с поне 4 символа (букви или цифри).');
         return;
       }
-
       shareNickname = nickInput.trim().slice(0, 18);
       shareRoomCode = cleanRoom;
       shareLocEnabled = true;
-
       safeStorageSet('bg_radar_share_nick', shareNickname);
       safeStorageSet('bg_radar_share_room', shareRoomCode);
       safeStorageSet('bg_radar_share_enabled', '1');
-
       updateShareButtonUI();
       await pushMyLocationToRoom(true);
       await syncFriendsFromRoom();
@@ -1396,23 +1306,14 @@
       const base = getCleanDbUrl();
       const room = sanitizeRoomKey(shareRoomCode);
       if (!base || !room) return;
-
       const now = Date.now();
-      if (!force && (now - lastFriendPushTime) < 6000) return;
-
+      if (!force && (now - lastFriendPushTime) < 8000) return;
       if (!force && lastFriendSentPos) {
-        const movedSinceLast = getDistanceMeters(
-          lastFriendSentPos.lat,
-          lastFriendSentPos.lng,
-          currentPos.lat,
-          currentPos.lng
-        );
-        if (movedSinceLast < 10 && (now - lastFriendPushTime) < 15000) return;
+        const moved = getDistanceMeters(lastFriendSentPos.lat, lastFriendSentPos.lng, currentPos.lat, currentPos.lng);
+        if (moved < 12 && (now - lastFriendPushTime) < 20000) return;
       }
-
       lastFriendPushTime = now;
       lastFriendSentPos = { lat: currentPos.lat, lng: currentPos.lng };
-
       try {
         await fetch(`${base}/bg_radar_friends/${room}/${SESSION_ID}.json`, {
           method: 'PUT',
@@ -1435,44 +1336,33 @@
       const ageSec = Math.max(0, Math.round((now - (info.updatedAt || now)) / 1000));
       const distM = getDistanceMeters(currentPos.lat, currentPos.lng, info.lat, info.lng);
       const safeNick = String(info.nick || 'Приятел').slice(0, 24);
-
       closeAllPopups();
-
       const container = document.createElement('div');
       container.style.minWidth = '190px';
-
       const titleEl = document.createElement('div');
       titleEl.style.fontSize = '14px';
       titleEl.style.fontWeight = '800';
       titleEl.textContent = `🚘 ${safeNick}`;
-
       const speedEl = document.createElement('div');
       speedEl.style.fontSize = '12px';
       speedEl.style.color = '#cbd5e1';
       speedEl.style.marginTop = '4px';
       speedEl.innerHTML = `Скорост: <b>${Number(info.speed) || 0} км/ч</b>`;
-
       const distEl = document.createElement('div');
       distEl.style.fontSize = '12px';
       distEl.style.color = '#cbd5e1';
       distEl.style.marginTop = '2px';
       distEl.innerHTML = `Разстояние: <b>${formatDistanceText(distM)}</b>`;
-
       const ageEl = document.createElement('div');
       ageEl.style.fontSize = '11px';
       ageEl.style.color = '#94a3b8';
       ageEl.style.marginTop = '2px';
       ageEl.textContent = `Актуализация: ${formatAgeLabel(ageSec)}`;
-
       const btn = document.createElement('button');
       btn.className = 'btn-drive-here';
       btn.textContent = '🧭 Карай към него';
-      btn.addEventListener('click', () => {
-        startNavFromTap(info.lat, info.lng, safeNick);
-      });
-
+      btn.addEventListener('click', () => startNavFromTap(info.lat, info.lng, safeNick));
       container.append(titleEl, speedEl, distEl, ageEl, btn);
-
       tapPopup = new maplibregl.Popup({ offset: 24, closeButton: true })
         .setLngLat([info.lng, info.lat])
         .setDOMContent(container)
@@ -1480,28 +1370,19 @@
     }
 
     function renderFriendsFromCache() {
-      if (!shareLocEnabled) {
-        clearFriendMarkers();
-        return;
-      }
+      if (!shareLocEnabled) { clearFriendMarkers(); return; }
       const now = Date.now();
       const activeIds = new Set();
-
       for (const [sid, info] of Object.entries(friendsCache)) {
         if (sid === SESSION_ID || !info || typeof info !== 'object') continue;
         const ageMs = now - (info.updatedAt || 0);
-        if (ageMs > 180000) continue;
-        if (typeof info.lat !== 'number' || typeof info.lng !== 'number') continue;
-
+        if (ageMs > 180000 || typeof info.lat !== 'number' || typeof info.lng !== 'number') continue;
         activeIds.add(sid);
         const ageSec = Math.max(0, Math.round(ageMs / 1000));
         const isStale = ageSec > 25;
         const nickClean = String(info.nick || 'Приятел').slice(0, 18);
         const spdClean = Math.max(0, Math.round(Number(info.speed) || 0));
-        const label = isStale
-          ? `${nickClean} • ${spdClean} км/ч (${formatAgeLabel(ageSec)})`
-          : `${nickClean} • ${spdClean} км/ч`;
-
+        const label = isStale ? `${nickClean} • ${spdClean} км/ч (${formatAgeLabel(ageSec)})` : `${nickClean} • ${spdClean} км/ч`;
         if (friendMarkers[sid]) {
           friendMarkers[sid].setLngLat([info.lng, info.lat]);
           const badge = friendMarkers[sid].getElement().querySelector('.friend-badge');
@@ -1519,46 +1400,28 @@
           dotDiv.className = 'friend-dot';
           dotDiv.textContent = '🚘';
           el.append(badgeDiv, dotDiv);
-          el.addEventListener('click', (ev) => {
-            ev.stopPropagation();
-            openFriendPopup(sid);
-          });
+          el.addEventListener('click', (ev) => { ev.stopPropagation(); openFriendPopup(sid); });
           friendMarkers[sid] = new maplibregl.Marker({ element: el, anchor: 'bottom' })
             .setLngLat([info.lng, info.lat])
             .addTo(map);
         }
       }
-
       for (const sid of Object.keys(friendMarkers)) {
-        if (!activeIds.has(sid)) {
-          friendMarkers[sid].remove();
-          delete friendMarkers[sid];
-        }
+        if (!activeIds.has(sid)) { friendMarkers[sid].remove(); delete friendMarkers[sid]; }
       }
       updateShareButtonUI();
     }
 
     async function syncFriendsFromRoom() {
-      if (!shareLocEnabled) {
-        clearFriendMarkers();
-        return;
-      }
+      if (!shareLocEnabled) { clearFriendMarkers(); return; }
       const base = getCleanDbUrl();
       const room = sanitizeRoomKey(shareRoomCode);
       if (!base || !room) return;
-
       try {
-        const res = await fetch(`${base}/bg_radar_friends/${room}.json`, { signal: createTimeoutSignal(10000) });
+        const res = await fetch(`${base}/bg_radar_friends/${room}.json`, { signal: createTimeoutSignal(7000) });
         if (!res.ok) return;
         const data = await res.json();
         friendsCache = (data && typeof data === 'object') ? data : {};
-        const nowTs = Date.now();
-        for (const [sid, info] of Object.entries(friendsCache)) {
-          if (info && typeof info === 'object' && typeof info.updatedAt === 'number' && (nowTs - info.updatedAt) > 600000) {
-            fetch(`${base}/bg_radar_friends/${room}/${encodeURIComponent(sid)}.json`, { method: 'DELETE' }).catch(() => {});
-            delete friendsCache[sid];
-          }
-        }
         renderFriendsFromCache();
       } catch (e) {}
     }
@@ -1584,43 +1447,25 @@
       const toRad = Math.PI / 180;
       const midLat = ((aLat + bLat) * 0.5) * toRad;
       const kx = Math.cos(midLat);
-
-      const ax = aLng * kx;
-      const ay = aLat;
-      const bx = bLng * kx;
-      const by = bLat;
-      const px = pLng * kx;
-      const py = pLat;
-
-      const dx = bx - ax;
-      const dy = by - ay;
+      const ax = aLng * kx, ay = aLat, bx = bLng * kx, by = bLat, px = pLng * kx, py = pLat;
+      const dx = bx - ax, dy = by - ay;
       const lenSq = dx * dx + dy * dy;
-
       let t = 0;
       if (lenSq > 0) {
         t = ((px - ax) * dx + (py - ay) * dy) / lenSq;
         t = Math.max(0, Math.min(1, t));
       }
-
       const snapLat = aLat + t * (bLat - aLat);
       const snapLng = aLng + t * (bLng - aLng);
-      const distMeters = getDistanceMeters(pLat, pLng, snapLat, snapLng);
-
-      return { lat: snapLat, lng: snapLng, distMeters, t };
+      return { lat: snapLat, lng: snapLng, distMeters: getDistanceMeters(pLat, pLng, snapLat, snapLng), t };
     }
 
     function findClosestOnPolyline(lat, lng, coords) {
       if (!Array.isArray(coords) || coords.length < 2) return null;
       let best = null;
       for (let i = 0; i < coords.length - 1; i++) {
-        const aLng = coords[i][0];
-        const aLat = coords[i][1];
-        const bLng = coords[i + 1][0];
-        const bLat = coords[i + 1][1];
-        const proj = projectPointToSegment(lat, lng, aLat, aLng, bLat, bLng);
-        if (!best || proj.distMeters < best.distMeters) {
-          best = { ...proj, segIdx: i };
-        }
+        const proj = projectPointToSegment(lat, lng, coords[i][1], coords[i][0], coords[i + 1][1], coords[i + 1][0]);
+        if (!best || proj.distMeters < best.distMeters) best = { ...proj, segIdx: i };
       }
       return best;
     }
@@ -1641,10 +1486,8 @@
     function trimRouteBehindPosition(lat, lng) {
       if (!Array.isArray(activeRouteCoords) || activeRouteCoords.length < 2) return;
       const closest = findClosestOnPolyline(lat, lng, activeRouteCoords);
-      if (!closest || closest.distMeters > 120) return;
-
-      const snapPt = [closest.lng, closest.lat];
-      const remaining = [snapPt, ...activeRouteCoords.slice(closest.segIdx + 1)];
+      if (!closest || closest.distMeters > 120 || closest.segIdx < 2) return;
+      const remaining = [[closest.lng, closest.lat], ...activeRouteCoords.slice(closest.segIdx + 1)];
       if (remaining.length >= 2) {
         activeRouteCoords = remaining;
         setRouteGeoJson({ type: 'LineString', coordinates: activeRouteCoords }, activeRouteColor);
@@ -1655,8 +1498,6 @@
     const ROAD_SNAP_MAX_M = 250;
     let roadSnapMap = {};
     try { roadSnapMap = JSON.parse(localStorage.getItem(ROAD_SNAP_KEY) || '{}') || {}; } catch (e) { roadSnapMap = {}; }
-    const roadSnapTried = new Set();
-    let roadSnapTimer = null;
 
     function getRoadSnapped(cam) {
       const r = roadSnapMap[cam.id];
@@ -1670,112 +1511,36 @@
       return (cam.type === 'fixed' || cam.type === 'section') && !cam.custom;
     }
 
-    function snapCamerasToRoads() {
-      if (!map || map.getZoom() < 12.5) return;
-      const style = map.getStyle();
-      const layers = (style && style.layers || []).filter(l =>
-        l.type === 'line' && l['source-layer'] === 'transportation' && !/rail|path|ferry|aerial|pier|casing|bridge_|tunnel_/i.test(l.id));
-      if (!layers.length) return;
-      const layerIds = layers.map(l => l.id);
-      const okClass = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor']);
-      const rank = { motorway: 0, trunk: 0, primary: 5, secondary: 10, tertiary: 15, minor: 25 };
-      const bounds = map.getBounds();
-      let changed = false;
-      let budget = 25;
-
-      for (const cam of cameras) {
-        if (budget <= 0) break;
-        if (!canRoadSnap(cam) || roadSnapTried.has(cam.id + '@' + Math.round(map.getZoom()))) continue;
-        if (getRoadSnapped(cam)) continue;
-        if (!bounds.contains([cam.lng, cam.lat])) continue;
-        budget--;
-
-        const mPerPx = 156543.03 * Math.cos(cam.lat * Math.PI / 180) / Math.pow(2, map.getZoom());
-        const rPx = Math.min(600, Math.max(20, ROAD_SNAP_MAX_M / mPerPx));
-        const p = map.project([cam.lng, cam.lat]);
-        let feats;
-        try {
-          feats = map.queryRenderedFeatures([[p.x - rPx, p.y - rPx], [p.x + rPx, p.y + rPx]], { layers: layerIds });
-        } catch (e) { continue; }
-        if (!feats || !feats.length) { continue; }
-        roadSnapTried.add(cam.id + '@' + Math.round(map.getZoom()));
-
-        let best = null;
-        for (const f of feats) {
-          const cls = f.properties && f.properties.class;
-          if (!okClass.has(cls)) continue;
-          const g = f.geometry;
-          const lines = g.type === 'LineString' ? [g.coordinates] : (g.type === 'MultiLineString' ? g.coordinates : []);
-          for (const line of lines) {
-            for (let i = 0; i < line.length - 1; i++) {
-              const a = line[i], b = line[i + 1];
-              const pr = projectPointToSegment(cam.lat, cam.lng, a[1], a[0], b[1], b[0]);
-              let score = pr.distMeters + (rank[cls] || 0);
-              if (typeof cam.bearing === 'number') {
-                const dy = b[1] - a[1];
-                const dx = (b[0] - a[0]) * Math.cos(cam.lat * Math.PI / 180);
-                const segB = (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360;
-                const d = Math.min(angleDiff(segB, cam.bearing), angleDiff((segB + 180) % 360, cam.bearing));
-                if (d > 35) score += 80;
-              }
-              if (!best || score < best.score) best = { score, lat: pr.lat, lng: pr.lng, dist: pr.distMeters };
-            }
-          }
-        }
-        if (best && best.dist <= ROAD_SNAP_MAX_M) {
-          roadSnapMap[cam.id] = { a: +best.lat.toFixed(6), b: +best.lng.toFixed(6), o1: cam.lat, o2: cam.lng };
-          changed = true;
-        }
-      }
-      if (changed) {
-        try { localStorage.setItem(ROAD_SNAP_KEY, JSON.stringify(roadSnapMap)); } catch (e) {}
-        renderCameras();
-      }
-    }
-
-    // надеждно залепване през OSRM "nearest" (не зависи от плочките на картата)
+    // Леко OSRM залепване само за най-близките камери на всеки 20 сек.
     const osrmSnapTried = new Set();
     let osrmSnapRunning = false;
+    let lastOsrmSnapT = 0;
     async function runOsrmSnapQueue() {
-      if (osrmSnapRunning || !navigator.onLine) return;
+      if (osrmSnapRunning || !navigator.onLine || LOW_SPEC_DEVICE) return;
+      if (Date.now() - lastOsrmSnapT < 20000) return;
+      lastOsrmSnapT = Date.now();
       osrmSnapRunning = true;
       try {
-        for (let guard = 0; guard < 40; guard++) {
-          const here = currentPos;
-          let cand = null, candD = Infinity;
-          for (const cam of cameras) {
-            if (!canRoadSnap(cam) || osrmSnapTried.has(cam.id) || getRoadSnapped(cam)) continue;
-            const d = getDistanceMeters(here.lat, here.lng, cam.lat, cam.lng);
-            if (d < 6000 && d < candD) { cand = cam; candD = d; }
-          }
-          if (!cand) break;
-          osrmSnapTried.add(cand.id);
+        let count = 0;
+        for (const cam of cameras) {
+          if (count >= 5) break;
+          if (!canRoadSnap(cam) || osrmSnapTried.has(cam.id) || getRoadSnapped(cam)) continue;
+          if (getDistanceMeters(currentPos.lat, currentPos.lng, cam.lat, cam.lng) > 2500) continue;
+          osrmSnapTried.add(cam.id);
+          count++;
           try {
-            let url = `https://router.project-osrm.org/nearest/v1/driving/${cand.lng},${cand.lat}?number=1`;
-            if (typeof cand.bearing === 'number') url += `&bearings=${Math.round(cand.bearing)},60`;
-            const res = await fetch(url, { signal: createTimeoutSignal(6000) });
+            const url = `https://router.project-osrm.org/nearest/v1/driving/${cam.lng},${cam.lat}?number=1`;
+            const res = await fetch(url, { signal: createTimeoutSignal(4500) });
             const data = await res.json();
             const wp = data && data.waypoints && data.waypoints[0];
             if (wp && Array.isArray(wp.location) && typeof wp.distance === 'number' && wp.distance <= ROAD_SNAP_MAX_M) {
-              roadSnapMap[cand.id] = { a: +wp.location[1].toFixed(6), b: +wp.location[0].toFixed(6), o1: cand.lat, o2: cand.lng };
-              try { localStorage.setItem(ROAD_SNAP_KEY, JSON.stringify(roadSnapMap)); } catch (e) {}
-              renderCameras();
+              roadSnapMap[cam.id] = { a: +wp.location[1].toFixed(6), b: +wp.location[0].toFixed(6), o1: cam.lat, o2: cam.lng };
+              safeStorageSet(ROAD_SNAP_KEY, JSON.stringify(roadSnapMap));
             }
-          } catch (e) {
-            osrmSnapTried.delete(cand.id);
-            break;
-          }
-          await new Promise(r => setTimeout(r, 700));
+          } catch (e) { break; }
+          await new Promise(r => setTimeout(r, 800));
         }
       } finally { osrmSnapRunning = false; }
-    }
-
-    function scheduleRoadSnap() {
-      clearTimeout(roadSnapTimer);
-      roadSnapTimer = setTimeout(() => {
-        if (typeof requestIdleCallback === 'function') requestIdleCallback(snapCamerasToRoads, { timeout: 2000 });
-        else snapCamerasToRoads();
-      }, 900);
     }
 
     function getEffectiveCamCoords(cam) {
@@ -1783,23 +1548,17 @@
       const coords = activeRouteCoords && activeRouteCoords.length >= 2
         ? activeRouteCoords
         : availableRoutes?.[selectedRouteIdx]?.geometry?.coordinates;
-
       if (!Array.isArray(coords) || coords.length < 2) {
         return rs || { lat: cam.lat, lng: cam.lng, snapped: false };
       }
-
       const bb = getRouteBBox(coords);
       if (cam.lat < bb.minLat - 0.001 || cam.lat > bb.maxLat + 0.001 ||
           cam.lng < bb.minLng - 0.0015 || cam.lng > bb.maxLng + 0.0015) {
         return rs || { lat: cam.lat, lng: cam.lng, snapped: false };
       }
-
       const base = rs || { lat: cam.lat, lng: cam.lng };
       const best = findClosestOnPolyline(base.lat, base.lng, coords);
-      if (best && best.distMeters <= 55) {
-        return { lat: best.lat, lng: best.lng, snapped: true };
-      }
-
+      if (best && best.distMeters <= 55) return { lat: best.lat, lng: best.lng, snapped: true };
       return rs || { lat: cam.lat, lng: cam.lng, snapped: false };
     }
 
@@ -1811,7 +1570,7 @@
       if (typeof limitKmh === 'number' && limitKmh > 0) {
         currentRoadLimit = limitKmh;
         valEl.textContent = limitKmh;
-        signEl.style.opacity = estimated ? '0.8' : '1';
+        signEl.style.opacity = estimated ? '0.88' : '1';
         const sub = signEl.querySelector('.hud-limit-sub');
         if (sub) sub.textContent = estimated ? '~ЛИМИТ' : 'ЛИМИТ';
       } else if (!keepPersistentZone) {
@@ -1826,26 +1585,19 @@
     function applySectionsList(list) {
       if (!Array.isArray(list) || list.length === 0) return;
       cameras = cameras.filter(c => c.type !== 'section');
-
       list.forEach(sec => {
         if (typeof sec.startLat !== 'number' || typeof sec.startLng !== 'number') return;
         cameras.push({
-          id: sec.id,
-          lat: sec.startLat,
-          lng: sec.startLng,
+          id: sec.id, lat: sec.startLat, lng: sec.startLng,
           endLat: typeof sec.endLat === 'number' ? sec.endLat : null,
           endLng: typeof sec.endLng === 'number' ? sec.endLng : null,
-          type: 'section',
-          limit: sec.limit || 90,
-          desc: sec.desc || 'Средна скорост',
+          type: 'section', limit: sec.limit || 90, desc: sec.desc || 'Средна скорост',
           radius: typeof sec.radius === 'number' ? sec.radius : undefined,
           minLen: typeof sec.minLen === 'number' ? sec.minLen : undefined,
           bearing: typeof sec.bearing === 'number' ? sec.bearing : undefined,
-          approx: !!sec.approx,
-          votes: 50
+          approx: !!sec.approx, votes: 50
         });
       });
-
       saveCamsStorage();
       renderCameras(true);
     }
@@ -1855,26 +1607,23 @@
         const cachedRaw = safeStorageGet(STORAGE_SECTIONS_KEY);
         if (cachedRaw) {
           const cachedList = JSON.parse(cachedRaw);
-          if (Array.isArray(cachedList) && cachedList.length > 0) {
-            applySectionsList(cachedList);
-          }
+          if (Array.isArray(cachedList) && cachedList.length > 0) applySectionsList(cachedList);
         }
       } catch (e) {}
-
       try {
         const res = await fetch(`./sections.json?t=${Date.now()}`, { cache: 'no-store' });
         if (!res.ok) return;
         const list = await res.json();
-        if (!Array.isArray(list) || list.length === 0) return;
-        safeStorageSet(STORAGE_SECTIONS_KEY, JSON.stringify(list));
-        applySectionsList(list);
+        if (Array.isArray(list) && list.length > 0) {
+          safeStorageSet(STORAGE_SECTIONS_KEY, JSON.stringify(list));
+          applySectionsList(list);
+        }
       } catch (e) {}
     }
 
     function syncSimControlsOffset() {
       const simEl = document.getElementById('simControls');
-      if (!simEl) return;
-      simEl.classList.toggle('has-route', !!activeDest);
+      if (simEl) simEl.classList.toggle('has-route', !!activeDest);
     }
 
     function isFullscreenActive() {
@@ -1893,17 +1642,11 @@
       try {
         if (!isFullscreenActive()) {
           const el = document.documentElement;
-          if (el.requestFullscreen) {
-            await el.requestFullscreen();
-          } else if (el.webkitRequestFullscreen) {
-            await el.webkitRequestFullscreen();
-          }
+          if (el.requestFullscreen) await el.requestFullscreen();
+          else if (el.webkitRequestFullscreen) await el.webkitRequestFullscreen();
         } else {
-          if (document.exitFullscreen) {
-            await document.exitFullscreen();
-          } else if (document.webkitExitFullscreen) {
-            await document.webkitExitFullscreen();
-          }
+          if (document.exitFullscreen) await document.exitFullscreen();
+          else if (document.webkitExitFullscreen) await document.webkitExitFullscreen();
         }
       } catch (e) {}
       updateFullscreenButton();
@@ -1918,17 +1661,8 @@
       syncSimControlsOffset();
       if (map) {
         setTimeout(() => {
-          try {
-            map.resize();
-            if (followMode) {
-              map.jumpTo({
-                center: [currentPos.lng, currentPos.lat],
-                bearing: is3D ? currentHeading : 0,
-                pitch: is3D ? 58 : 0
-              });
-            }
-          } catch (e) {}
-        }, 100);
+          try { map.resize(); } catch (e) {}
+        }, 120);
       }
     }
 
@@ -1952,16 +1686,12 @@
 
     function updateLiveStatusBadge(modeText, color = '#34d399') {
       const el = document.getElementById('liveStatus');
-      if (!el) return;
-      el.textContent = modeText;
-      el.style.color = color;
+      if (el) { el.textContent = modeText; el.style.color = color; }
     }
 
     function setGpsStatus(text, color = '#fbbf24') {
       const el = document.getElementById('gpsStatus');
-      if (!el) return;
-      el.textContent = text || '';
-      el.style.color = color;
+      if (el) { el.textContent = text || ''; el.style.color = color; }
     }
 
     async function pushLiveSignalToCloud(cam, deleted = false) {
@@ -1969,9 +1699,8 @@
       if (!base) return;
       try {
         const url = `${base}/bg_radar_live/${cam.id}.json`;
-        if (deleted) {
-          await fetch(url, { method: 'DELETE' });
-        } else {
+        if (deleted) await fetch(url, { method: 'DELETE' });
+        else {
           await fetch(url, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
@@ -1983,66 +1712,37 @@
 
     async function syncLiveSignalsFromCloud() {
       const base = getCleanDbUrl();
-      if (!base) {
-        updateLiveStatusBadge('• Локално', '#fbbf24');
-        return;
-      }
-
+      if (!base) { updateLiveStatusBadge('• Локално', '#fbbf24'); return; }
       try {
-        const res = await fetch(`${base}/bg_radar_live.json`, { signal: createTimeoutSignal(10000) });
+        const res = await fetch(`${base}/bg_radar_live.json`, { signal: createTimeoutSignal(7000) });
         if (!res.ok) return;
         const data = await res.json();
         updateLiveStatusBadge(`• ${onlineUsersCount} онлайн`, '#34d399');
-
         const nowTs = Date.now();
         const entries = data && typeof data === 'object' ? Object.entries(data) : [];
         const validCloudTemp = [];
         for (const [key, raw] of entries) {
-          if (!isValidCloudSignal(raw)) {
-            if (raw && typeof raw === 'object') {
-              fetch(`${base}/bg_radar_live/${encodeURIComponent(key)}.json`, { method: 'DELETE' }).catch(() => {});
-            }
-            continue;
-          }
+          if (!isValidCloudSignal(raw)) continue;
           const ts = typeof raw.updatedAt === 'number' && raw.updatedAt > 0 ? raw.updatedAt : raw.createdAt;
-          if ((nowTs - ts) >= TEMP_SIGNAL_TTL_MS) {
-            fetch(`${base}/bg_radar_live/${encodeURIComponent(key)}.json`, { method: 'DELETE' }).catch(() => {});
-            continue;
-          }
+          if ((nowTs - ts) >= TEMP_SIGNAL_TTL_MS) continue;
           validCloudTemp.push({
-            id: raw.id,
-            lat: raw.lat,
-            lng: raw.lng,
-            type: raw.type,
-            limit: 0,
-            desc: String(raw.desc || '').slice(0, 120),
-            votes: Number(raw.votes) || 0,
-            createdAt: raw.createdAt,
-            updatedAt: ts
+            id: raw.id, lat: raw.lat, lng: raw.lng, type: raw.type, limit: 0,
+            desc: String(raw.desc || '').slice(0, 120), votes: Number(raw.votes) || 0,
+            createdAt: raw.createdAt, updatedAt: ts
           });
         }
         const cloudTempIds = new Set(validCloudTemp.map(c => c.id));
         const sigBefore = tempSignalsSignature();
-
-        cameras = cameras.filter(c => {
-          if (!TEMPORARY_SIGNAL_TYPES.has(c.type)) return true;
-          if (cloudTempIds.has(c.id)) return true;
-          return (Date.now() - (c.createdAt || 0)) < 25000;
-        });
-
+        cameras = cameras.filter(c => !TEMPORARY_SIGNAL_TYPES.has(c.type) || cloudTempIds.has(c.id) || (Date.now() - (c.createdAt || 0)) < 25000);
         for (const cp of validCloudTemp) {
-          const existingIdx = cameras.findIndex(c => c.id === cp.id);
-          if (existingIdx === -1) {
-            cameras.push(cp);
-          } else if ((cp.updatedAt || 0) >= (cameras[existingIdx].updatedAt || 0)) {
-            cameras[existingIdx] = cp;
-          }
+          const idx = cameras.findIndex(c => c.id === cp.id);
+          if (idx === -1) cameras.push(cp);
+          else if ((cp.updatedAt || 0) >= (cameras[idx].updatedAt || 0)) cameras[idx] = cp;
         }
-
         cameras = pruneExpiredSignals(cameras);
         if (tempSignalsSignature() !== sigBefore) {
           saveCamsStorage();
-          renderCameras();
+          renderCameras(true);
         }
       } catch (e) {
         updateLiveStatusBadge('• Офлайн', '#f87171');
@@ -2054,17 +1754,11 @@
       if (!base) return;
       const url = `${base}/bg_radar_online/${SESSION_ID}.json`;
       try {
-        if (leaving) {
-          fetch(url, { method: 'DELETE', keepalive: true }).catch(() => {});
-          return;
-        }
+        if (leaving) { fetch(url, { method: 'DELETE', keepalive: true }).catch(() => {}); return; }
         await fetch(url, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            lastSeen: Date.now(),
-            mode: simInterval ? 'test' : (gpsWatchId !== null ? 'gps' : 'idle')
-          })
+          body: JSON.stringify({ lastSeen: Date.now(), mode: simInterval ? 'test' : (gpsWatchId !== null ? 'gps' : 'idle') })
         });
       } catch (e) {}
     }
@@ -2074,23 +1768,16 @@
       if (!base) return;
       try {
         await sendOnlineHeartbeat(false);
-        const res = await fetch(`${base}/bg_radar_online.json`, { signal: createTimeoutSignal(10000) });
+        const res = await fetch(`${base}/bg_radar_online.json`, { signal: createTimeoutSignal(7000) });
         if (!res.ok) return;
         const data = await res.json();
         const now = Date.now();
         let activeCount = 0;
-
         if (data && typeof data === 'object') {
-          for (const [sid, info] of Object.entries(data)) {
-            const ts = info && typeof info.lastSeen === 'number' ? info.lastSeen : 0;
-            if ((now - ts) <= ONLINE_TTL_MS) {
-              activeCount++;
-            } else if ((now - ts) > ONLINE_TTL_MS * 3) {
-              fetch(`${base}/bg_radar_online/${encodeURIComponent(sid)}.json`, { method: 'DELETE' }).catch(() => {});
-            }
+          for (const [, info] of Object.entries(data)) {
+            if (info && typeof info.lastSeen === 'number' && (now - info.lastSeen) <= ONLINE_TTL_MS) activeCount++;
           }
         }
-
         onlineUsersCount = Math.max(1, activeCount);
         updateLiveStatusBadge(`• ${onlineUsersCount} онлайн`, '#34d399');
       } catch (e) {}
@@ -2103,11 +1790,10 @@
       if (low.includes('bg:motorway') || low === 'motorway') return 140;
       if (low.includes('bg:trunk') || low === 'trunk') return 110;
       if (low.includes('bg:rural') || low === 'rural') return 90;
-      if (low === 'yes' || low === 'true') return null;
-      const match = low.match(/\d+/);
+      const match = low.match(/\b(\d{2,3})\b/);
       if (!match) return null;
-      const val = parseInt(match[0], 10);
-      return (val >= 20 && val <= 160) ? val : null;
+      const val = parseInt(match[1], 10);
+      return (val >= 10 && val <= 160) ? val : null;
     }
 
     async function forceRefreshOsmCameras() {
@@ -2129,45 +1815,24 @@
             if (Array.isArray(cached.items) && cached.items.length > 0) {
               mergeOsmCameras(cached.items);
               if (statusEl) statusEl.textContent = `• OSM (${cached.items.length})`;
-              if (Date.now() - (cached.ts || 0) < 12 * 60 * 60 * 1000) {
-                return;
-              }
+              if (Date.now() - (cached.ts || 0) < 12 * 60 * 60 * 1000) return true;
             }
           } catch (e) {}
         }
       }
 
-      if (statusEl) statusEl.textContent = '• зарежда OSM...';
-
-      const query = `
-        [out:json][timeout:15];
-        area["ISO3166-1"="BG"][admin_level=2]->.bg;
-        (
-          node["highway"="speed_camera"](area.bg);
-          way["highway"="speed_camera"](area.bg);
-          node["enforcement"="maxspeed"](area.bg);
-          node["enforcement"="average_speed"](area.bg);
-          node["man_made"="surveillance"]["surveillance:type"="camera"]["maxspeed"](area.bg);
-        );
-        out center tags;
-      `;
-
-      const endpoints = [
-        'https://overpass-api.de/api/interpreter',
-        'https://overpass.kumi.systems/api/interpreter'
-      ];
+      if (statusEl) statusEl.textContent = '• OSM...';
+      const query = `[out:json][timeout:12];area["ISO3166-1"="BG"][admin_level=2]->.bg;(node["highway"="speed_camera"](area.bg);way["highway"="speed_camera"](area.bg);node["enforcement"="maxspeed"](area.bg);node["enforcement"="average_speed"](area.bg););out center tags;`;
+      const endpoints = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
 
       for (const endpoint of endpoints) {
         try {
-          const fetchOpts = {
+          const res = await fetch(endpoint, {
             method: 'POST',
             body: 'data=' + encodeURIComponent(query),
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
-          };
-          const timeoutSig = createTimeoutSignal(15000);
-          if (timeoutSig) fetchOpts.signal = timeoutSig;
-
-          const res = await fetch(endpoint, fetchOpts);
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            signal: createTimeoutSignal(12000)
+          });
           if (!res.ok) continue;
           const data = await res.json();
           if (!data || !Array.isArray(data.elements)) continue;
@@ -2177,56 +1842,37 @@
             const lat = el.lat ?? el.center?.lat;
             const lng = el.lon ?? el.center?.lon;
             if (typeof lat !== 'number' || typeof lng !== 'number') continue;
-
             const tags = el.tags || {};
-            const parsedLimit = parseSpeedLimit(tags.maxspeed || tags['maxspeed:hgv'] || tags['enforcement:maxspeed']);
-            const limit = parsedLimit ?? 90;
-            const desc = tags.name || tags.description || tags.ref || 'Камера за скорост (OpenStreetMap)';
+            const limit = parseSpeedLimit(tags.maxspeed || tags['maxspeed:hgv'] || tags['enforcement:maxspeed']) ?? 90;
             parsed.push({
               id: 900000000 + el.id,
-              lat: Number(lat.toFixed(6)),
-              lng: Number(lng.toFixed(6)),
-              type: 'fixed',
-              limit,
-              desc,
-              votes: 10,
-              osm: true
+              lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)),
+              type: 'fixed', limit,
+              desc: tags.name || tags.description || tags.ref || 'Камера за скорост (OSM)',
+              votes: 10, osm: true
             });
           }
-
           if (parsed.length > 0) {
             safeStorageSet(STORAGE_OSM_KEY, JSON.stringify({ ts: Date.now(), items: parsed }));
-            if (force) {
-              const freshIds = new Set(parsed.map(p => p.id));
-              cameras = cameras.filter(c => !isOsmCam(c) || freshIds.has(c.id));
-            }
             mergeOsmCameras(parsed);
             if (statusEl) statusEl.textContent = `• OSM (${parsed.length})`;
             return true;
           }
         } catch (e) {}
       }
-
       if (statusEl) statusEl.textContent = '';
       return false;
-    }
-
-    function isOsmCam(c) {
-      return c.type === 'fixed' && !c.custom && !c.extra && c.id >= 900000000 && c.id < 1e14;
     }
 
     function mergeOsmCameras(osmItems) {
       let added = 0;
       for (const item of osmItems) {
-        const existsNearby = cameras.some(c => getDistanceMeters(c.lat, c.lng, item.lat, item.lng) < 45);
-        if (!existsNearby) {
+        if (!cameras.some(c => getDistanceMeters(c.lat, c.lng, item.lat, item.lng) < 45)) {
           cameras.push(item);
           added++;
         }
       }
-      if (added > 0) {
-        renderCameras();
-      }
+      if (added > 0) renderCameras(true);
     }
 
     function hashCamId(lat, lng) {
@@ -2246,13 +1892,10 @@
         const lim = Number(it.limit);
         out.push({
           id: hashCamId(lat, lng),
-          lat: Number(lat.toFixed(6)),
-          lng: Number(lng.toFixed(6)),
-          type: 'fixed',
-          limit: (lim >= 20 && lim <= 160) ? lim : 90,
+          lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)),
+          type: 'fixed', limit: (lim >= 10 && lim <= 160) ? lim : 90,
           desc: String(it.desc || 'Камера за скорост').slice(0, 120),
-          votes: 10,
-          extra: true
+          votes: 10, extra: true
         });
       }
       return out;
@@ -2267,12 +1910,8 @@
           continue;
         }
         const nearIdx = cameras.findIndex(c => c.type === 'fixed' && !c.custom && getDistanceMeters(c.lat, c.lng, item.lat, item.lng) < 45);
-        if (nearIdx !== -1) {
-          cameras[nearIdx] = item;
-        } else {
-          cameras.push(item);
-          added++;
-        }
+        if (nearIdx !== -1) cameras[nearIdx] = item;
+        else { cameras.push(item); added++; }
       }
       return added;
     }
@@ -2280,7 +1919,7 @@
     async function loadExtraCameras() {
       let items = [];
       try {
-        const res = await fetch(`./cameras.json?t=${Date.now()}`, { cache: 'no-store', signal: createTimeoutSignal(10000) });
+        const res = await fetch(`./cameras.json?t=${Date.now()}`, { cache: 'no-store', signal: createTimeoutSignal(7000) });
         if (res.ok) {
           items = normalizeExtraCameras(await res.json());
           if (items.length) safeStorageSet(STORAGE_EXTRA_KEY, JSON.stringify(items));
@@ -2296,32 +1935,26 @@
       return { total: items.length };
     }
 
-    function closeUpdModal() {
-      document.getElementById('updModal').classList.remove('visible');
-    }
+    function closeUpdModal() { document.getElementById('updModal').classList.remove('visible'); }
 
     function showUpdateResult(info) {
       const sum = document.getElementById('updSummary');
       const list = document.getElementById('updList');
       const total = cameras.filter(c => c.type === 'fixed' || c.type === 'section').length;
       const lines = [
-        `OpenStreetMap: ${info.osmOk ? '✓ обновено' : '✖ няма връзка (ползвам запазеното)'}`,
-        `Ваш списък (cameras.json): ${info.extraTotal > 0 ? '✓ ' + info.extraTotal + ' записа' : 'няма'}`,
-        `Отсечки за средна скорост: ${cameras.filter(c => c.type === 'section').length}`,
+        `OpenStreetMap: ${info.osmOk ? '✓ обновено' : '✖ няма връзка'}`,
+        `cameras.json: ${info.extraTotal > 0 ? '✓ ' + info.extraTotal + ' записа' : 'няма'}`,
         `Общо камери и отсечки: ${total}`,
         `Нови от това обновяване: ${info.newCams.length}`
       ];
       sum.textContent = '';
       lines.forEach(t => { const d = document.createElement('div'); d.textContent = t; sum.appendChild(d); });
       list.textContent = '';
-      const sorted = info.newCams
-        .map(c => ({ c, d: getDistanceMeters(currentPos.lat, currentPos.lng, c.lat, c.lng) }))
-        .sort((a, b) => a.d - b.d)
-        .slice(0, 12);
-      sorted.forEach(({ c, d }) => {
+      info.newCams.slice(0, 12).forEach(c => {
+        const d = getDistanceMeters(currentPos.lat, currentPos.lng, c.lat, c.lng);
         const row = document.createElement('div');
         row.className = 'sb-row';
-        row.textContent = `${c.type === 'section' ? '📏' : '📷'} ${c.limit} км/ч • ${(d / 1000).toFixed(1)} км • ${String(c.desc || '').slice(0, 70)}`;
+        row.textContent = `${c.limit} км/ч • ${(d / 1000).toFixed(1)} км • ${String(c.desc || '').slice(0, 70)}`;
         row.addEventListener('click', () => {
           closeUpdModal();
           setFollowMode(false);
@@ -2329,12 +1962,6 @@
         });
         list.appendChild(row);
       });
-      if (info.newCams.length > sorted.length) {
-        const more = document.createElement('div');
-        more.className = 'sb-label';
-        more.textContent = `…и още ${info.newCams.length - sorted.length} (показани са най-близките)`;
-        list.appendChild(more);
-      }
       document.getElementById('updModal').classList.add('visible');
     }
 
@@ -2345,36 +1972,24 @@
       const oldLabel = btn ? btn.textContent : '';
       if (btn) { btn.disabled = true; btn.textContent = '⏳ Обновявам...'; }
       try {
-        const beforePts = cameras
-          .filter(c => c.type === 'fixed' || c.type === 'section')
-          .map(c => ({ lat: c.lat, lng: c.lng }));
-
+        const beforePts = cameras.filter(c => c.type === 'fixed' || c.type === 'section').map(c => ({ lat: c.lat, lng: c.lng }));
         const osmOk = await loadBulgariaOsmCameras(true);
         const extra = await loadExtraCameras();
         await loadAvgSpeedSections();
         renderCameras(true);
-
-        const newCams = cameras.filter(c =>
-          (c.type === 'fixed' || c.type === 'section') &&
-          !beforePts.some(p => getDistanceMeters(p.lat, p.lng, c.lat, c.lng) < 45)
-        );
+        const newCams = cameras.filter(c => (c.type === 'fixed' || c.type === 'section') && !beforePts.some(p => getDistanceMeters(p.lat, p.lng, c.lat, c.lng) < 45));
         safeStorageSet(STORAGE_LAST_UPDATE_KEY, String(Date.now()));
         showUpdateResult({ osmOk: !!osmOk, extraTotal: extra.total, newCams });
-      } catch (e) {
-        alert('Грешка при обновяването. Опитай пак.');
-      }
+      } catch (e) {}
       if (btn) {
         btn.textContent = oldLabel;
-        setTimeout(() => { btn.disabled = false; updatingCameras = false; }, 20000);
-      } else {
-        updatingCameras = false;
-      }
+        setTimeout(() => { btn.disabled = false; updatingCameras = false; }, 10000);
+      } else updatingCameras = false;
     }
 
     function updateVoiceGenderButton() {
       const btn = document.getElementById('btnVoiceGender');
-      if (!btn) return;
-      btn.textContent = voiceGender === 'male' ? '👨 Глас: Мъж' : '👩 Глас: Жена';
+      if (btn) btn.textContent = voiceGender === 'male' ? '👨 Глас: Мъж' : '👩 Глас: Жена';
     }
 
     function toggleVoiceGender() {
@@ -2382,10 +1997,7 @@
       safeStorageSet('bg_radar_voice_gender', voiceGender);
       updateVoiceGenderButton();
       unlockAudio();
-      if (soundEnabled) {
-        const label = voiceGender === 'male' ? 'мъжки глас' : 'женски глас';
-        speakBg(`Превключено на ${label}.`, true);
-      }
+      if (soundEnabled) speakBg(`Превключено на ${voiceGender === 'male' ? 'мъжки глас' : 'женски глас'}.`, true);
     }
 
     function pickBgVoice(gender) {
@@ -2393,27 +2005,14 @@
       const voices = window.speechSynthesis.getVoices() || [];
       const bgVoices = voices.filter(v => v.lang && v.lang.toLowerCase().startsWith('bg'));
       const pool = bgVoices.length > 0 ? bgVoices : voices;
-      if (pool.length === 0) return null;
-
-      const maleHints = ['male', 'man', 'kalin', 'ivan', 'boris', 'georg', 'dimitar', 'nikolai'];
-      const femaleHints = ['female', 'woman', 'raya', 'elena', 'maria', 'sofia', 'irina'];
-      const hints = gender === 'male' ? maleHints : femaleHints;
-
-      const matched = pool.find(v => {
-        const n = (v.name || '').toLowerCase();
-        return hints.some(h => n.includes(h));
-      });
-      if (matched) return matched;
-
-      if (bgVoices.length >= 2) {
-        return gender === 'male' ? bgVoices[bgVoices.length - 1] : bgVoices[0];
-      }
-      return bgVoices[0] || pool[0];
+      if (!pool.length) return null;
+      const hints = gender === 'male'
+        ? ['male', 'man', 'kalin', 'ivan', 'boris', 'georg', 'dimitar', 'nikolai']
+        : ['female', 'woman', 'raya', 'elena', 'maria', 'sofia', 'irina'];
+      return pool.find(v => hints.some(h => (v.name || '').toLowerCase().includes(h))) || bgVoices[0] || pool[0];
     }
 
-    let speechQueue = [];
-    let speechBusy = false;
-    let speechCurrent = null;
+    let speechQueue = [], speechBusy = false, speechCurrent = null;
 
     function ttsSpeak(text, onDone) {
       if (!('speechSynthesis' in window) || !text) { onDone(); return; }
@@ -2422,17 +2021,16 @@
         window.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(text);
         utter.lang = 'bg-BG';
-        const chosenVoice = pickBgVoice(voiceGender);
-        if (chosenVoice) utter.voice = chosenVoice;
-        if (voiceGender === 'male') { utter.rate = 0.98; utter.pitch = 0.84; }
-        else { utter.rate = 1.0; utter.pitch = 1.14; }
-        utter.onend = () => onDone();
-        utter.onerror = () => onDone();
+        const chosen = pickBgVoice(voiceGender);
+        if (chosen) utter.voice = chosen;
+        utter.rate = voiceGender === 'male' ? 0.98 : 1.0;
+        utter.pitch = voiceGender === 'male' ? 0.84 : 1.14;
+        utter.onend = onDone;
+        utter.onerror = onDone;
         window.speechSynthesis.speak(utter);
       } catch (e) { onDone(); }
     }
 
-    // за проба на гласа – прекъсва всичко и говори веднага
     function speakWithTts(text) {
       speechQueue = [];
       interruptSpeech();
@@ -2454,7 +2052,7 @@
         unlockAudio();
         const audio = new Audio(`./audio/${folder}/${fileName}`);
         currentAudioObj = audio;
-        audio.onended = () => done();
+        audio.onended = done;
         audio.onerror = () => ttsSpeak(it.text, done);
         audio.play().catch(() => ttsSpeak(it.text, done));
       } catch (e) { ttsSpeak(it.text, done); }
@@ -2464,11 +2062,10 @@
       if (speechBusy || !speechQueue.length) return;
       speechQueue.sort((x, y) => (y.prio - x.prio) || (x.t - y.t));
       const it = speechQueue.shift();
-      if (Date.now() - it.t > (it.prio >= 2 ? 10000 : 5000)) { pumpSpeech(); return; }   // остаряло съобщение
+      if (Date.now() - it.t > (it.prio >= 2 ? 10000 : 5000)) { pumpSpeech(); return; }
       speechBusy = true;
       let finished = false;
-      const words = String(it.text).split(/\s+/).length;
-      let tm = null;
+      const tm = setTimeout(() => { if (!finished) { finished = true; speechBusy = false; pumpSpeech(); } }, 5000);
       const done = () => {
         if (finished) return;
         finished = true;
@@ -2478,7 +2075,6 @@
         setTimeout(pumpSpeech, 150);
       };
       speechCurrent = { item: it, done };
-      tm = setTimeout(done, 3500 + words * 650);   // предпазител, ако onend не дойде
       playSpeechItem(it, done);
     }
 
@@ -2488,12 +2084,9 @@
       if (!force && text === lastSpokenKey && (now - lastSpokenTime) < 9000) return;
       lastSpokenKey = text;
       lastSpokenTime = now;
-
       const prio = /^(Сега|Внимание|Преизчислявам|Пристигнахте)/.test(text) || clipKey === 'police' ? 2 : 1;
       speechQueue = speechQueue.filter(q => q.text !== text);
       speechQueue.push({ text, clipKey: clipKey || null, prio, t: now });
-      if (speechQueue.length > 4) speechQueue = speechQueue.sort((x, y) => (y.prio - x.prio) || (y.t - x.t)).slice(0, 4);
-      // спешно съобщение прекъсва само информативно
       if (speechBusy && prio >= 2 && speechCurrent && speechCurrent.item.prio < 2) interruptSpeech();
       pumpSpeech();
     }
@@ -2504,52 +2097,18 @@
         document.getElementById('btnSound').textContent = '🔊 Звук: ВКЛ';
       }
       unlockAudio();
-      const who = voiceGender === 'male' ? 'мъжкия глас' : 'женския глас';
-      speakWithTts(`Проба на ${who}. Внимание, камера за скорост, ограничение 90 километра в час, след 400 метра.`);
-    }
-
-    function getClipForStep(step) {
-      const type = step.maneuver?.type || '';
-      const mod = (step.maneuver?.modifier || '').toLowerCase();
-      if (type === 'arrive') return 'arrive';
-      if (type === 'roundabout' || type === 'rotary' || type === 'exit roundabout' || type === 'exit rotary') return 'roundabout';
-      if (mod.includes('slight left') || mod.includes('sharp left') || mod.includes('left')) return 'turn_left';
-      if (mod.includes('slight right') || mod.includes('sharp right') || mod.includes('right')) return 'turn_right';
-      return 'straight';
+      speakWithTts(`Проба на ${voiceGender === 'male' ? 'мъжкия глас' : 'женския глас'}. Внимание, камера за скорост, ограничение 50 километра в час.`);
     }
 
     function startVoiceSearch() {
       const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SpeechRec) {
-        alert('Браузърът не поддържа гласово разпознаване. Напиши адреса на ръка.');
-        return;
-      }
-
+      if (!SpeechRec) { alert('Браузърът не поддържа гласово търсене.'); return; }
       const btnMic = document.getElementById('btnMic');
       const rec = new SpeechRec();
       rec.lang = 'bg-BG';
-      rec.interimResults = false;
-      rec.maxAlternatives = 1;
-
       btnMic.classList.add('listening');
-      document.getElementById('navInput').placeholder = 'Слушам... кажи накъде';
-
-      rec.onresult = (event) => {
-        const spoken = event.results[0][0].transcript;
-        document.getElementById('navInput').value = spoken;
-        searchDestination();
-      };
-
-      rec.onerror = () => {
-        btnMic.classList.remove('listening');
-        document.getElementById('navInput').placeholder = 'Град, улица, блок... или цъкни на картата';
-      };
-
-      rec.onend = () => {
-        btnMic.classList.remove('listening');
-        document.getElementById('navInput').placeholder = 'Град, улица, блок... или цъкни на картата';
-      };
-
+      rec.onresult = (e) => { document.getElementById('navInput').value = e.results[0][0].transcript; searchDestination(); };
+      rec.onerror = rec.onend = () => btnMic.classList.remove('listening');
       rec.start();
     }
 
@@ -2558,24 +2117,11 @@
       const mod = (step.maneuver?.modifier || '').toLowerCase();
       const exitNum = step.maneuver?.exit;
       const road = step.name ? ` към ${step.name}` : '';
-
       if (type === 'arrive') return 'Приближаване към крайната точка';
       if (type === 'roundabout' || type === 'rotary') {
-        return exitNum
-          ? `Кръгово – ${ORD_BG[exitNum - 1] || exitNum + '-ти'} изход${road}`
-          : `Влезте в кръговото${road}`;
+        return exitNum ? `Кръгово – ${ORD_BG[exitNum - 1] || exitNum + '-ти'} изход${road}` : `Влезте в кръговото${road}`;
       }
-      if (type === 'exit roundabout' || type === 'exit rotary') {
-        return exitNum
-          ? `Изход ${exitNum} от кръговото${road}`
-          : `Излезте от кръговото${road}`;
-      }
-      if (mod.includes('uturn')) return `Обърнете${road}`;
-      if (mod.includes('slight left')) return `Леко вляво${road}`;
-      if (mod.includes('sharp left')) return `Рязко наляво${road}`;
       if (mod.includes('left')) return `Наляво${road}`;
-      if (mod.includes('slight right')) return `Леко надясно${road}`;
-      if (mod.includes('sharp right')) return `Рязко надясно${road}`;
       if (mod.includes('right')) return `Надясно${road}`;
       return `Направо${road}`;
     }
@@ -2583,13 +2129,7 @@
     function createCarElement() {
       const wrap = document.createElement('div');
       wrap.className = 'car-arrow-wrap';
-      wrap.innerHTML = `
-        <div id="carArrowInner" class="car-arrow-inner" style="transform: rotate(0deg);">
-          <svg width="38" height="38" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path d="M32 6L52 54L32 42L12 54L32 6Z" fill="#06b6d4" stroke="#ffffff" stroke-width="4.5" stroke-linejoin="round"/>
-          </svg>
-        </div>
-      `;
+      wrap.innerHTML = `<div id="carArrowInner" class="car-arrow-inner" style="transform: rotate(0deg);"><svg width="38" height="38" viewBox="0 0 64 64" fill="none"><path d="M32 6L52 54L32 42L12 54L32 6Z" fill="#06b6d4" stroke="#ffffff" stroke-width="4.5" stroke-linejoin="round"/></svg></div>`;
       return wrap;
     }
 
@@ -2599,42 +2139,19 @@
     }
 
     function handleMapTap(e) {
-      const clickedMarker = e.originalEvent?.target?.closest?.('.maplibregl-marker');
-      if (clickedMarker) return;
-
+      if (e.originalEvent?.target?.closest?.('.maplibregl-marker')) return;
       const { lat, lng } = e.lngLat;
       const distKm = (getDistanceMeters(currentPos.lat, currentPos.lng, lat, lng) / 1000).toFixed(1);
-      const labelStr = `Избрана точка (${lat.toFixed(5)}, ${lng.toFixed(5)})`;
-
       closeAllPopups();
-
       const container = document.createElement('div');
       container.style.minWidth = '175px';
-
-      const titleEl = document.createElement('div');
-      titleEl.style.fontSize = '13px';
-      titleEl.style.fontWeight = '800';
-      titleEl.textContent = '📍 Маркирана точка';
-
-      const distEl = document.createElement('div');
-      distEl.style.fontSize = '11px';
-      distEl.style.color = '#cbd5e1';
-      distEl.style.marginTop = '3px';
-      distEl.textContent = `Разстояние: ~${distKm} км`;
-
+      container.innerHTML = `<div style="font-size:13px;font-weight:800;">📍 Маркирана точка</div><div style="font-size:11px;color:#cbd5e1;margin-top:3px;">Разстояние: ~${distKm} км</div>`;
       const btn = document.createElement('button');
       btn.className = 'btn-drive-here';
       btn.textContent = '🧭 Карай дотук';
-      btn.addEventListener('click', () => {
-        startNavFromTap(lat, lng, labelStr);
-      });
-
-      container.append(titleEl, distEl, btn);
-
-      tapPopup = new maplibregl.Popup({ offset: 12, closeButton: true })
-        .setLngLat([lng, lat])
-        .setDOMContent(container)
-        .addTo(map);
+      btn.addEventListener('click', () => startNavFromTap(lat, lng, `Точка (${lat.toFixed(5)}, ${lng.toFixed(5)})`));
+      container.appendChild(btn);
+      tapPopup = new maplibregl.Popup({ offset: 12, closeButton: true }).setLngLat([lng, lat]).setDOMContent(container).addTo(map);
     }
 
     function initMap() {
@@ -2642,65 +2159,57 @@
       applyThemeMode(true);
       updateVoiceGenderButton();
       updateShareButtonUI();
-      if ('speechSynthesis' in window && typeof window.speechSynthesis.getVoices === 'function') {
-        window.speechSynthesis.getVoices();
-        window.speechSynthesis.onvoiceschanged = () => {
-          window.speechSynthesis.getVoices();
-        };
+
+      const btn3dEl = document.getElementById('btn3D');
+      if (btn3dEl) {
+        btn3dEl.classList.toggle('active', is3D);
+        btn3dEl.textContent = is3D ? '🧊 3D' : '🗺️ 2D';
       }
 
       window.addEventListener('resize', syncViewportHeight);
       window.addEventListener('orientationchange', syncViewportHeight);
       document.addEventListener('fullscreenchange', syncViewportHeight);
-      document.addEventListener('webkitfullscreenchange', syncViewportHeight);
       document.addEventListener('pointerdown', requestWakeLock, { passive: true });
       document.addEventListener('pointerdown', unlockAudio, { passive: true });
+
+      const dpr = Math.min(window.devicePixelRatio || 1, LOW_SPEC_DEVICE ? 1.0 : 1.5);
 
       map = new maplibregl.Map({
         container: 'map',
         style: 'https://tiles.openfreemap.org/styles/liberty',
         center: [currentPos.lng, currentPos.lat],
-        zoom: 16.5,
-        pitch: 58,
+        zoom: 16,
+        pitch: is3D ? 52 : 0,
         bearing: 0,
-        maxPitch: 75,
+        maxPitch: 70,
         attributionControl: false,
-        pixelRatio: Math.min(window.devicePixelRatio || 1, (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 4) <= 3 ? 1.25 : 1.75),
+        pixelRatio: dpr,
         fadeDuration: 0,
-        maxTileCacheSize: 60
+        maxTileCacheSize: LOW_SPEC_DEVICE ? 30 : 55
       });
 
-      map.on('dragstart', () => {
-        setFollowMode(false);
-        closeAllPopups();
-      });
-
+      map.on('dragstart', () => { setFollowMode(false); closeAllPopups(); });
       map.on('click', handleMapTap);
-      map.on('idle', scheduleRoadSnap);
-      map.on('moveend', scheduleCamRender);
+      map.on('moveend', () => {
+        renderCameras(false);
+        runOsrmSnapQueue();
+      });
 
       map.on('load', () => {
         if (!map.getSource('route-src')) {
-          map.addSource('route-src', {
-            type: 'geojson',
-            data: { type: 'FeatureCollection', features: [] }
+          map.addSource('route-src', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+          map.addLayer({
+            id: 'route-line-casing', type: 'line', source: 'route-src',
+            layout: { 'line-join': 'round', 'line-cap': 'round' },
+            paint: { 'line-color': '#0f172a', 'line-width': 10, 'line-opacity': 0.85 }
           });
           map.addLayer({
-            id: 'route-line-casing',
-            type: 'line',
-            source: 'route-src',
+            id: 'route-line-layer', type: 'line', source: 'route-src',
             layout: { 'line-join': 'round', 'line-cap': 'round' },
-            paint: { 'line-color': '#0f172a', 'line-width': 11, 'line-opacity': 0.85 }
-          });
-          map.addLayer({
-            id: 'route-line-layer',
-            type: 'line',
-            source: 'route-src',
-            layout: { 'line-join': 'round', 'line-cap': 'round' },
-            paint: { 'line-color': '#38bdf8', 'line-width': 7, 'line-opacity': 0.95 }
+            paint: { 'line-color': '#38bdf8', 'line-width': 6.5, 'line-opacity': 0.95 }
           });
         }
-        if (activeRouteCoords && activeRouteCoords.length >= 2) {
+        if (activeRouteCoords.length >= 2) {
           setRouteGeoJson({ type: 'LineString', coordinates: activeRouteCoords }, activeRouteColor);
         }
         syncViewportHeight();
@@ -2720,26 +2229,16 @@
       loadAvgSpeedSections();
       loadBulgariaOsmCameras();
       loadExtraCameras();
-      setTimeout(runOsrmSnapQueue, 3000);
       syncLiveSignalsFromCloud();
-      setInterval(syncLiveSignalsFromCloud, 15000);
+      setInterval(syncLiveSignalsFromCloud, 18000);
       setInterval(() => applyThemeMode(false), 60000);
       refreshOnlineUsersCount();
-      setInterval(refreshOnlineUsersCount, 25000);
-      if (shareLocEnabled) {
-        pushMyLocationToRoom(true);
-        syncFriendsFromRoom();
-      }
-      setInterval(syncFriendsFromRoom, 3500);
-      setInterval(renderFriendsFromCache, 3500);
-      window.addEventListener('beforeunload', () => {
-        sendOnlineHeartbeat(true);
-        removeMySharedLocation();
-      });
-      window.addEventListener('pagehide', () => {
-        sendOnlineHeartbeat(true);
-        removeMySharedLocation();
-      });
+      setInterval(refreshOnlineUsersCount, 30000);
+      if (shareLocEnabled) { pushMyLocationToRoom(true); syncFriendsFromRoom(); }
+      setInterval(syncFriendsFromRoom, 5000);
+      setInterval(renderFriendsFromCache, 5000);
+      window.addEventListener('beforeunload', () => { sendOnlineHeartbeat(true); removeMySharedLocation(); });
+      window.addEventListener('pagehide', () => { sendOnlineHeartbeat(true); removeMySharedLocation(); });
       toggleGps(true);
     }
 
@@ -2748,25 +2247,8 @@
         syncViewportHeight();
         applyThemeMode(false);
         requestWakeLock();
-        loadAvgSpeedSections();
         refreshOnlineUsersCount();
-        if (shareLocEnabled) {
-          pushMyLocationToRoom(true);
-          syncFriendsFromRoom();
-        }
-        if (gpsWatchId !== null && navigator.geolocation) {
-          navigator.geolocation.getCurrentPosition(
-            (pos) => {
-              if (typeof pos.coords.accuracy === 'number' && pos.coords.accuracy > 50) return;
-              const kmh = (typeof pos.coords.speed === 'number' && pos.coords.speed >= 0)
-                ? pos.coords.speed * 3.6
-                : currentSpeed;
-              updatePosition(pos.coords.latitude, pos.coords.longitude, kmh, pos.coords.heading);
-            },
-            () => {},
-            { enableHighAccuracy: true, maximumAge: 1000, timeout: 8000 }
-          );
-        }
+        if (shareLocEnabled) { pushMyLocationToRoom(true); syncFriendsFromRoom(); }
       } else {
         sendOnlineHeartbeat(true);
         removeMySharedLocation();
@@ -2778,42 +2260,32 @@
       const btn = document.getElementById('btn3D');
       btn.classList.toggle('active', is3D);
       btn.textContent = is3D ? '🧊 3D' : '🗺️ 2D';
-
       setFollowMode(true);
-      map.jumpTo({
-        center: [currentPos.lng, currentPos.lat],
-        pitch: is3D ? 58 : 0,
-        bearing: is3D ? currentHeading : 0
-      });
-
+      map.jumpTo({ center: [currentPos.lng, currentPos.lat], pitch: is3D ? 52 : 0, bearing: is3D ? currentHeading : 0 });
       const arrowEl = document.getElementById('carArrowInner');
-      if (arrowEl) {
-        arrowEl.style.transform = is3D ? 'rotate(0deg)' : `rotate(${currentHeading.toFixed(1)}deg)`;
-      }
+      if (arrowEl) arrowEl.style.transform = is3D ? 'rotate(0deg)' : `rotate(${currentHeading.toFixed(1)}deg)`;
     }
 
     function recenterMap() {
       setFollowMode(true);
       map.jumpTo({
         center: [currentPos.lng, currentPos.lat],
-        zoom: Math.max(map.getZoom(), 16.2),
-        pitch: is3D ? 58 : 0,
+        zoom: Math.max(map.getZoom(), 16),
+        pitch: is3D ? 52 : 0,
         bearing: is3D ? currentHeading : 0
       });
     }
 
     function calculateBearing(lat1, lon1, lat2, lon2) {
-      const p1 = lat1 * Math.PI / 180;
-      const p2 = lat2 * Math.PI / 180;
+      const p1 = lat1 * Math.PI / 180, p2 = lat2 * Math.PI / 180;
       const dl = (lon2 - lon1) * Math.PI / 180;
       const y = Math.sin(dl) * Math.cos(p2);
       const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl);
-      const brng = Math.atan2(y, x) * 180 / Math.PI;
-      return (brng + 360) % 360;
+      return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
     }
 
     function angleDiff(a, b) {
-      let diff = Math.abs(a - b) % 360;
+      const diff = Math.abs(a - b) % 360;
       return diff > 180 ? 360 - diff : diff;
     }
 
@@ -2822,12 +2294,8 @@
         if (!('wakeLock' in navigator)) return;
         if (wakeLockSentinel && !wakeLockSentinel.released) return;
         wakeLockSentinel = await navigator.wakeLock.request('screen');
-        wakeLockSentinel.addEventListener('release', () => {
-          wakeLockSentinel = null;
-        });
-      } catch (e) {
-        wakeLockSentinel = null;
-      }
+        wakeLockSentinel.addEventListener('release', () => { wakeLockSentinel = null; });
+      } catch (e) { wakeLockSentinel = null; }
     }
 
     function getMarkerLabel(cam) {
@@ -2845,51 +2313,36 @@
       return 'Стационарна камера';
     }
 
-    function getCamerasSignature(list) {
-      return (list || [])
-        .map(c => `${c.id}|${c.lat}|${c.lng}|${c.type}|${c.limit}|${c.votes}|${c.desc || ''}`)
-        .join(';;');
-    }
-
     function buildCameraPopupElement(cam) {
       const typeLabel = getTypeTitle(cam);
       const limitPart = (cam.type === 'fixed' || cam.type === 'section') ? ` (${cam.limit} км/ч)` : '';
-
       const box = document.createElement('div');
       box.style.minWidth = '190px';
-
       const title = document.createElement('strong');
       title.style.fontSize = '14px';
       title.style.display = 'block';
       title.textContent = `${typeLabel}${limitPart}`;
-
       const descEl = document.createElement('div');
       descEl.style.fontSize = '12px';
       descEl.style.color = '#cbd5e1';
       descEl.style.marginTop = '4px';
       descEl.textContent = String(cam.desc || '');
-
       const votesEl = document.createElement('div');
       votesEl.style.fontSize = '11px';
       votesEl.style.color = '#94a3b8';
       votesEl.style.marginTop = '4px';
       votesEl.innerHTML = `Потвърждения: <b>${Number(cam.votes) || 0}</b>`;
-
       const voteRow = document.createElement('div');
       voteRow.className = 'vote-row';
-
       const yesBtn = document.createElement('button');
       yesBtn.className = 'vote-btn vote-yes';
       yesBtn.textContent = '👍 Има го';
       yesBtn.addEventListener('click', () => voteCam(cam.id, 1));
-
       const noBtn = document.createElement('button');
       noBtn.className = 'vote-btn vote-no';
       noBtn.textContent = '👎 Няма го';
       noBtn.addEventListener('click', () => voteCam(cam.id, -1));
-
       voteRow.append(yesBtn, noBtn);
-
       if (TEMPORARY_SIGNAL_TYPES.has(cam.type)) {
         const remBtn = document.createElement('button');
         remBtn.className = 'vote-btn vote-remove';
@@ -2897,30 +2350,12 @@
         remBtn.addEventListener('click', () => removeCam(cam.id));
         voteRow.appendChild(remBtn);
       }
-
       box.append(title, descEl, votesEl, voteRow);
       return box;
     }
 
-    const camMarkerMap = new Map();   // id -> { marker, key, popup }
-    const MAX_CAM_MARKERS = 200;
-    let camRenderTimer = null;
-    let lastSnapRunT = 0;
-
-    function scheduleCamRender() {
-      if (camRenderTimer) return;
-      camRenderTimer = setTimeout(() => {
-        camRenderTimer = null;
-        renderCameras();
-        // при движение картата никога не е "idle" -> залепването към пътя се пуска и тук
-        runOsrmSnapQueue();
-        if (Date.now() - lastSnapRunT > 1500) {
-          lastSnapRunT = Date.now();
-          if (typeof requestIdleCallback === 'function') requestIdleCallback(snapCamerasToRoads, { timeout: 1500 });
-          else snapCamerasToRoads();
-        }
-      }, 350);
-    }
+    const camMarkerMap = new Map();
+    const MAX_CAM_MARKERS = LOW_SPEC_DEVICE ? 80 : 140;
 
     function renderCameras(force = false) {
       cameras = pruneExpiredSignals(cameras);
@@ -2928,21 +2363,20 @@
       if (cc) cc.textContent = `(${cameras.length})`;
       if (!map) return;
 
-      // само камерите в/около екрана (по-малко DOM = по-леко на слаби телефони)
       const bnd = map.getBounds();
-      const padLat = (bnd.getNorth() - bnd.getSouth()) * 0.3;
-      const padLng = (bnd.getEast() - bnd.getWest()) * 0.3;
+      const padLat = (bnd.getNorth() - bnd.getSouth()) * 0.25;
+      const padLng = (bnd.getEast() - bnd.getWest()) * 0.25;
       const s0 = bnd.getSouth() - padLat, n0 = bnd.getNorth() + padLat;
       const w0 = bnd.getWest() - padLng, e0 = bnd.getEast() + padLng;
       const ctr = map.getCenter();
 
       let vis = [];
       for (const cam of cameras) {
-        if (cam.lat < s0 - 0.003 || cam.lat > n0 + 0.003 || cam.lng < w0 - 0.004 || cam.lng > e0 + 0.004) continue;
+        if (cam.lat < s0 || cam.lat > n0 || cam.lng < w0 || cam.lng > e0) continue;
         vis.push(cam);
       }
       if (vis.length > MAX_CAM_MARKERS) {
-        vis.forEach(c => { c._d = (c.lat - ctr.lat) * (c.lat - ctr.lat) + (c.lng - ctr.lng) * (c.lng - ctr.lng); });
+        vis.forEach(c => { c._d = (c.lat - ctr.lat) ** 2 + (c.lng - ctr.lng) ** 2; });
         vis.sort((x, y) => x._d - y._d);
         vis = vis.slice(0, MAX_CAM_MARKERS);
       }
@@ -2951,7 +2385,7 @@
       for (const cam of vis) {
         keep.add(cam.id);
         const effPos = getEffectiveCamCoords(cam);
-        const key = `${effPos.lat}|${effPos.lng}|${cam.type}|${cam.limit}|${cam.votes}|${cam.desc || ''}`;
+        const key = `${effPos.lat}|${effPos.lng}|${cam.type}|${cam.limit}|${cam.votes}`;
         const ex = camMarkerMap.get(cam.id);
         if (ex && ex.key === key && !force) continue;
         if (ex) { ex.marker.remove(); camMarkerMap.delete(cam.id); }
@@ -2977,13 +2411,8 @@
           .addTo(map);
 
         el.addEventListener('click', () => {
-          if (tapPopup) {
-            tapPopup.remove();
-            tapPopup = null;
-          }
-          if (activeCamPopup && activeCamPopup !== popup) {
-            activeCamPopup.remove();
-          }
+          if (tapPopup) { tapPopup.remove(); tapPopup = null; }
+          if (activeCamPopup && activeCamPopup !== popup) activeCamPopup.remove();
           activeCamPopup = popup;
         });
 
@@ -2996,14 +2425,8 @@
     }
 
     function closeAllPopups() {
-      if (tapPopup) {
-        tapPopup.remove();
-        tapPopup = null;
-      }
-      if (activeCamPopup) {
-        activeCamPopup.remove();
-        activeCamPopup = null;
-      }
+      if (tapPopup) { tapPopup.remove(); tapPopup = null; }
+      if (activeCamPopup) { activeCamPopup.remove(); activeCamPopup = null; }
       document.querySelectorAll('.maplibregl-popup').forEach(p => p.remove());
     }
 
@@ -3011,14 +2434,10 @@
       const targetCam = cameras.find(c => c.id === id);
       cameras = cameras.filter(c => c.id !== id);
       saveCamsStorage();
-      if (targetCam && TEMPORARY_SIGNAL_TYPES.has(targetCam.type)) {
-        pushLiveSignalToCloud(targetCam, true);
-      }
+      if (targetCam && TEMPORARY_SIGNAL_TYPES.has(targetCam.type)) pushLiveSignalToCloud(targetCam, true);
       if (lastAlertCamId === id) {
         lastAlertCamId = null;
-        document.getElementById('alertBanner').classList.remove('visible');
-        document.getElementById('alertBanner').classList.remove('police-alert');
-        document.getElementById('alertBanner').classList.remove('hazard-alert');
+        document.getElementById('alertBanner').classList.remove('visible', 'police-alert', 'hazard-alert');
       }
       renderCameras(true);
       closeAllPopups();
@@ -3028,16 +2447,11 @@
       const idx = cameras.findIndex(c => c.id === id);
       if (idx === -1) return;
       if (TEMPORARY_SIGNAL_TYPES.has(cameras[idx].type)) {
-        if (getVotedMap()[id]) {
-          alert('Вече гласува за този сигнал.');
-          return;
-        }
+        if (getVotedMap()[id]) { alert('Вече гласува за този сигнал.'); return; }
         setVoted(id);
       }
       cameras[idx].votes += delta;
-      if (delta > 0 && TEMPORARY_SIGNAL_TYPES.has(cameras[idx].type)) {
-        cameras[idx].updatedAt = Date.now();
-      }
+      if (delta > 0 && TEMPORARY_SIGNAL_TYPES.has(cameras[idx].type)) cameras[idx].updatedAt = Date.now();
       const threshold = TEMPORARY_SIGNAL_TYPES.has(cameras[idx].type) ? -5 : -3;
       const deleted = cameras[idx].votes <= threshold;
       const itemRef = cameras[idx];
@@ -3046,30 +2460,24 @@
         cameras.splice(idx, 1);
       }
       saveCamsStorage();
-      if (itemRef && TEMPORARY_SIGNAL_TYPES.has(itemRef.type)) {
-        pushLiveSignalToCloud(itemRef, deleted);
-      }
+      if (itemRef && TEMPORARY_SIGNAL_TYPES.has(itemRef.type)) pushLiveSignalToCloud(itemRef, deleted);
       renderCameras(true);
       closeAllPopups();
     }
 
     function getDistanceMeters(lat1, lon1, lat2, lon2) {
       const R = 6371e3;
-      const p1 = lat1 * Math.PI / 180;
-      const p2 = lat2 * Math.PI / 180;
-      const dp = (lat2 - lat1) * Math.PI / 180;
-      const dl = (lon2 - lon1) * Math.PI / 180;
-      const a = Math.sin(dp/2) * Math.sin(dp/2) + Math.cos(p1) * Math.cos(p2) * Math.sin(dl/2) * Math.sin(dl/2);
+      const p1 = lat1 * Math.PI / 180, p2 = lat2 * Math.PI / 180;
+      const dp = (lat2 - lat1) * Math.PI / 180, dl = (lon2 - lon1) * Math.PI / 180;
+      const a = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
       return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     }
 
     function playBeep(isOverSpeed) {
       if (!soundEnabled) return;
       const now = Date.now();
-      const cooldown = isOverSpeed ? 3200 : 3800;
-      if (now - lastBeepTime < cooldown) return;
+      if (now - lastBeepTime < (isOverSpeed ? 3500 : 4000)) return;
       lastBeepTime = now;
-
       try {
         unlockAudio();
         if (!audioCtx) return;
@@ -3077,40 +2485,32 @@
         const gain = audioCtx.createGain();
         osc.type = isOverSpeed ? 'sawtooth' : 'sine';
         osc.frequency.setValueAtTime(isOverSpeed ? 980 : 660, audioCtx.currentTime);
-        gain.gain.setValueAtTime(0.14, audioCtx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.18);
+        gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.16);
         osc.connect(gain);
         gain.connect(audioCtx.destination);
         osc.start();
-        osc.stop(audioCtx.currentTime + 0.18);
+        osc.stop(audioCtx.currentTime + 0.16);
       } catch (e) {}
     }
 
     function isSectionRecentlyCompleted(secId) {
       const doneAt = completedSectionsMap.get(secId);
       if (!doneAt) return false;
-      if ((Date.now() - doneAt) < COMPLETED_SECTION_COOLDOWN_MS) {
-        return true;
-      }
+      if ((Date.now() - doneAt) < COMPLETED_SECTION_COOLDOWN_MS) return true;
       completedSectionsMap.delete(secId);
       return false;
     }
 
     function startAvgTracker(cam) {
       if (isSectionRecentlyCompleted(cam.id)) return;
-
       avgSection = {
-        id: cam.id,
-        limit: cam.limit,
-        desc: cam.desc,
+        id: cam.id, limit: cam.limit, desc: cam.desc,
         endLat: typeof cam.endLat === 'number' ? cam.endLat : null,
         endLng: typeof cam.endLng === 'number' ? cam.endLng : null,
-        radius: cam.radius || 80,
-        minLen: cam.minLen || 300,
-        startTime: Date.now(),
-        distanceMeters: 0,
-        lastLat: currentPos.lat,
-        lastLng: currentPos.lng
+        radius: cam.radius || 80, minLen: cam.minLen || 300,
+        startTime: Date.now(), distanceMeters: 0,
+        lastLat: currentPos.lat, lastLng: currentPos.lng
       };
       updateHudLimitDisplay(cam.limit, true);
       document.getElementById('avgSpeedBar').classList.add('visible');
@@ -3118,13 +2518,10 @@
     }
 
     function stopAvgTracker(markCompleted = false) {
-      if (markCompleted && avgSection && avgSection.id != null) {
-        completedSectionsMap.set(avgSection.id, Date.now());
-      }
+      if (markCompleted && avgSection && avgSection.id != null) completedSectionsMap.set(avgSection.id, Date.now());
       avgSection = null;
       const bar = document.getElementById('avgSpeedBar');
-      bar.classList.remove('visible');
-      bar.classList.remove('over');
+      bar.classList.remove('visible', 'over');
       updateHudLimitDisplay(null, false);
       document.getElementById('speedometer').classList.remove('overspeed');
     }
@@ -3132,59 +2529,32 @@
     function updateAvgTracker(lat, lng) {
       if (!avgSection) return;
       const stepDist = getDistanceMeters(avgSection.lastLat, avgSection.lastLng, lat, lng);
-      if (stepDist > 1 && stepDist < 500) {
-        avgSection.distanceMeters += stepDist;
-      }
+      if (stepDist > 1 && stepDist < 500) avgSection.distanceMeters += stepDist;
       avgSection.lastLat = lat;
       avgSection.lastLng = lng;
 
       const elapsedSec = Math.max(1, Math.floor((Date.now() - avgSection.startTime) / 1000));
       const km = avgSection.distanceMeters / 1000;
-      const hours = elapsedSec / 3600;
-      const avgKmh = km > 0.02 ? Math.round(km / hours) : Math.round(currentSpeed);
-
+      const avgKmh = km > 0.02 ? Math.round(km / (elapsedSec / 3600)) : Math.round(currentSpeed);
       updateHudLimitDisplay(avgSection.limit, true);
-
-      let forecastText = '';
-      if (typeof avgSection.endLat === 'number' && typeof avgSection.endLng === 'number') {
-        const remMeters = Math.max(0, getDistanceMeters(lat, lng, avgSection.endLat, avgSection.endLng));
-        if (remMeters > 50 && avgSection.distanceMeters > 50) {
-          const avgTargetSpeed = Math.max(20, avgSection.limit * 0.9);
-          const remHours = (remMeters / 1000) / avgTargetSpeed;
-          const totalHours = Math.max(0.0005, hours + remHours);
-          const totalKm = (avgSection.distanceMeters + remMeters) / 1000;
-          const projKmh = Math.round(totalKm / totalHours);
-          forecastText = ` • Прогноза: ~${projKmh} км/ч`;
-        }
-      }
 
       const mins = Math.floor(elapsedSec / 60);
       const secs = elapsedSec % 60;
-      const timeStr = `${mins}:${secs < 10 ? '0' : ''}${secs}`;
-
       const bar = document.getElementById('avgSpeedBar');
       const isOver = avgKmh > avgSection.limit;
       bar.classList.toggle('over', isOver);
-
       document.getElementById('avgMainText').textContent = `Средна скорост: ${avgKmh} км/ч (Лимит ${avgSection.limit})`;
-      document.getElementById('avgSubText').textContent = `Изминато: ${km.toFixed(2)} км • Време: ${timeStr}${forecastText}`;
+      document.getElementById('avgSubText').textContent = `Изминато: ${km.toFixed(2)} км • Време: ${mins}:${secs < 10 ? '0' : ''}${secs}`;
 
       if (isOver && (Date.now() - lastAvgWarnTime) > 10000) {
         lastAvgWarnTime = Date.now();
         speakBg(`Средната скорост е ${avgKmh} при лимит ${avgSection.limit}.`);
       }
-
       if (typeof avgSection.endLat === 'number' && typeof avgSection.endLng === 'number') {
-        const distToEnd = getDistanceMeters(lat, lng, avgSection.endLat, avgSection.endLng);
-        if (distToEnd <= avgSection.radius && avgSection.distanceMeters > avgSection.minLen) {
+        if (getDistanceMeters(lat, lng, avgSection.endLat, avgSection.endLng) <= avgSection.radius && avgSection.distanceMeters > avgSection.minLen) {
           speakBg('Край на зоната за средна скорост.', true);
           stopAvgTracker(true);
-          return;
         }
-      }
-
-      if (avgSection.distanceMeters > 60000) {
-        stopAvgTracker(false);
       }
     }
 
@@ -3192,7 +2562,6 @@
       if (!activeDest || isRerouting) return;
       const now = Date.now();
       if (now - lastRerouteTime < REROUTE_COOLDOWN_MS) return;
-
       const targetDest = { ...activeDest };
       isRerouting = true;
       lastRerouteTime = now;
@@ -3201,16 +2570,11 @@
         speakBg('Преизчислявам маршрута.', true);
       }
       try {
-        const base = `https://router.project-osrm.org/route/v1/driving/${lng},${lat};${targetDest.lng},${targetDest.lat}?overview=full&geometries=geojson&steps=true&alternatives=true`;
-        let data = null;
-        if (currentSpeed >= 8) {
-          try { data = await fetchOsrmJson(base + `&bearings=${Math.round(currentHeading)},50;`); } catch (e) { data = null; }
-        }
-        if (!data || !data.routes || !data.routes.length) data = await fetchOsrmJson(base);
+        const url = `https://router.project-osrm.org/route/v1/driving/${lng},${lat};${targetDest.lng},${targetDest.lat}?overview=full&geometries=geojson&steps=true&alternatives=true`;
+        const data = await fetchOsrmJson(url);
         if (data.routes && data.routes.length > 0 && activeDest && activeDest.lat === targetDest.lat && activeDest.lng === targetDest.lng) {
           lastAlertCamId = null;
-          const rawRoutes = data.routes.slice(0, 3);
-          availableRoutes = rawRoutes.map((r, i) => ({
+          availableRoutes = data.routes.slice(0, 3).map((r, i) => ({
             ...r,
             tagType: i === 0 ? 'fastest' : 'alt',
             label: i === 0 ? '⚡ Преизчислен маршрут' : `🔀 Вариант ${i + 1}`,
@@ -3226,21 +2590,17 @@
 
     function updatePosition(lat, lng, speedKmh, gpsHeading = null, forcedHeading = null) {
       const now = Date.now();
-      let moved = 0;
-
-      if (prevPos) {
-        moved = getDistanceMeters(prevPos.lat, prevPos.lng, lat, lng);
+      // Ограничение на честотата за по-плавна работа на по-слаби телефони
+      if (!forcedHeading && (now - lastPositionProcessTime) < (LOW_SPEC_DEVICE ? 280 : 180)) {
+        return;
       }
+      lastPositionProcessTime = now;
 
-      let computedSpeed = (typeof speedKmh === 'number' && !isNaN(speedKmh) && speedKmh >= 0)
-        ? speedKmh
-        : 0;
-
+      let moved = prevPos ? getDistanceMeters(prevPos.lat, prevPos.lng, lat, lng) : 0;
+      let computedSpeed = (typeof speedKmh === 'number' && !isNaN(speedKmh) && speedKmh >= 0) ? speedKmh : 0;
       if (computedSpeed < 2 && prevPos && prevPosTime > 0 && moved > 3.5) {
         const dtSec = (now - prevPosTime) / 1000;
-        if (dtSec > 0.3 && dtSec < 30) {
-          computedSpeed = (moved / dtSec) * 3.6;
-        }
+        if (dtSec > 0.3 && dtSec < 30) computedSpeed = (moved / dtSec) * 3.6;
       }
 
       const roundedSpeed = Math.round(computedSpeed);
@@ -3257,10 +2617,9 @@
       const hasValidGpsHeading = (typeof gpsHeading === 'number' && !isNaN(gpsHeading) && gpsHeading >= 0 && gpsHeading <= 360);
 
       if (typeof forcedHeading === 'number' && !isNaN(forcedHeading)) {
-        currentHeading = lerpAngle(currentHeading, forcedHeading, 0.35);
+        currentHeading = lerpAngle(currentHeading, forcedHeading, 0.45);
       } else if (routeBrng !== null && !(isActuallyMoving && roundedSpeed >= 15 && hasValidGpsHeading && angleDiff(gpsHeading, routeBrng) > 100)) {
-        // стрелката веднага следва посоката на пътя по маршрута
-        currentHeading = lerpAngle(currentHeading, routeBrng, isActuallyMoving ? 0.6 : 0.85);
+        currentHeading = lerpAngle(currentHeading, routeBrng, 0.65);
       } else if (isActuallyMoving) {
         const targetHeading = hasValidGpsHeading
           ? gpsHeading
@@ -3276,9 +2635,7 @@
       currentPos = { lat, lng };
       currentSpeed = roundedSpeed;
 
-      if (carMarker) {
-        carMarker.setLngLat([dispLng, dispLat]);
-      }
+      if (carMarker) carMarker.setLngLat([dispLng, dispLat]);
 
       const arrowEl = document.getElementById('carArrowInner');
       if (arrowEl) {
@@ -3286,30 +2643,30 @@
       }
 
       if (map && followMode) {
-        map.jumpTo({
-          center: [dispLng, dispLat],
-          bearing: is3D ? currentHeading : 0,
-          pitch: is3D ? 58 : 0
-        });
+        const movedCam = getDistanceMeters(lastRenderedMapCenter.lat, lastRenderedMapCenter.lng, dispLat, dispLng);
+        const yawTarget = is3D ? currentHeading : 0;
+        const turnedCam = angleDiff(lastRenderedMapCenter.yaw, yawTarget);
+        if (movedCam > 1.2 || turnedCam > 1.8) {
+          lastRenderedMapCenter = { lat: dispLat, lng: dispLng, yaw: yawTarget };
+          map.jumpTo({
+            center: [dispLng, dispLat],
+            bearing: yawTarget,
+            pitch: is3D ? 52 : 0
+          });
+        }
       }
 
-      const speedEl = document.getElementById('speedVal');
-      const speedBox = document.getElementById('speedometer');
-      speedEl.textContent = currentSpeed;
-
+      document.getElementById('speedVal').textContent = currentSpeed;
       updateAvgTracker(lat, lng);
       pushMyLocationToRoom(false);
 
       if (activeDest) {
         const remMeters = getDistanceMeters(lat, lng, activeDest.lat, activeDest.lng);
         const curRoute = availableRoutes[selectedRouteIdx];
-        let remRouteM = remMeters;
-        let etaMin = null;
+        let remRouteM = remMeters, etaMin = null;
         if (closestOnRoute && closestOnRoute.distMeters < 150 && Array.isArray(routePoly)) {
           remRouteM = remainingAlong(routePoly, closestOnRoute);
-          if (curRoute && curRoute.distance > 0) {
-            etaMin = Math.max(1, Math.round(remRouteM / curRoute.distance * curRoute.duration / 60));
-          }
+          if (curRoute && curRoute.distance > 0) etaMin = Math.max(1, Math.round(remRouteM / curRoute.distance * curRoute.duration / 60));
         } else if (curRoute && curRoute.distance > 0) {
           etaMin = Math.max(1, Math.round(remMeters / curRoute.distance * curRoute.duration / 60));
         }
@@ -3325,19 +2682,13 @@
         const offThr = Math.max(35, Math.min(80, lastGpsAccuracy * 1.3));
         if (closestOnRoute && closestOnRoute.distMeters > offThr && (isActuallyMoving || currentSpeed >= 8)) {
           offRouteCount++;
-          if (offRouteCount >= 2 || closestOnRoute.distMeters > offThr * 2) {
-            recalculateActiveRoute(lat, lng);
-          }
+          if (offRouteCount >= 2 || closestOnRoute.distMeters > offThr * 2) recalculateActiveRoute(lat, lng);
         } else if (closestOnRoute && closestOnRoute.distMeters < offThr * 0.6) {
           offRouteCount = 0;
         }
 
-        const distKmLabel = remRouteM >= 1000
-          ? `${(remRouteM / 1000).toFixed(1)} км`
-          : `${Math.round(remRouteM)} м`;
-        document.getElementById('routeStats').textContent = etaMin !== null
-          ? `${distKmLabel} • ~${etaMin} мин`
-          : `${distKmLabel}`;
+        const distKmLabel = remRouteM >= 1000 ? `${(remRouteM / 1000).toFixed(1)} км` : `${Math.round(remRouteM)} м`;
+        document.getElementById('routeStats').textContent = etaMin !== null ? `${distKmLabel} • ~${etaMin} мин` : `${distKmLabel}`;
 
         const nextIdx = passedStepIdx + 1;
         if (nextIdx >= 0 && nextIdx < routeSteps.length) {
@@ -3345,10 +2696,7 @@
           const loc = st.maneuver?.location;
           if (Array.isArray(loc) && loc.length >= 2) {
             const nextStepDist = getDistanceMeters(lat, lng, loc[1], loc[0]);
-            if (nextStepDist < stepMinDist) {
-              stepMinDist = nextStepDist;
-            }
-
+            if (nextStepDist < stepMinDist) stepMinDist = nextStepDist;
             const maneuverText = translateManeuver(st);
             const dRounded = Math.round(nextStepDist / 10) * 10;
             document.getElementById('routeManeuver').textContent = nextStepDist < 1000
@@ -3360,41 +2708,20 @@
             const nearD = currentSpeed >= 95 ? 500 : (currentSpeed >= 55 ? 250 : 130);
             const spoken = spokenManeuver(st);
             if (announceStage.stage < 3 && nextStepDist <= 40) {
-              announceStage.stage = 3;
-              announcedStepIdx = nextIdx;
+              announceStage.stage = 3; announcedStepIdx = nextIdx;
               speakBg(`Сега, ${spoken}.`, true);
             } else if (announceStage.stage < 2 && nextStepDist <= nearD && nextStepDist > 40) {
-              announceStage.stage = 2;
-              announcedStepIdx = nextIdx;
+              announceStage.stage = 2; announcedStepIdx = nextIdx;
               speakBg(`След ${spokenDistance(nextStepDist)}, ${spoken}.`, true);
             } else if (announceStage.stage < 1 && nextStepDist <= farD && nextStepDist > nearD) {
-              announceStage.stage = 1;
-              announcedStepIdx = nextIdx;
+              announceStage.stage = 1; announcedStepIdx = nextIdx;
               speakBg(`След ${spokenDistance(nextStepDist)}, ${spoken}.`, true);
             }
 
             if (stepMinDist < 45 && nextStepDist > stepMinDist + 22 && nextStepDist > 30) {
               passedStepIdx = nextIdx;
               stepMinDist = Infinity;
-              const stt = st.maneuver?.type || '';
-              if ((stt === 'roundabout' || stt === 'rotary') && st.maneuver?.exit) {
-                const ints = Array.isArray(st.intersections) ? st.intersections : [];
-                const ip = ints[Math.min(st.maneuver.exit, ints.length - 1)];
-                if (ip && Array.isArray(ip.location)) {
-                  roundaboutState = { lng: ip.location[0], lat: ip.location[1], exit: st.maneuver.exit, t: Date.now() };
-                }
-              }
             }
-          }
-        }
-
-        if (roundaboutState) {
-          const dr = getDistanceMeters(lat, lng, roundaboutState.lat, roundaboutState.lng);
-          if (dr <= 75) {
-            speakBg(`Излезте от кръговото на този ${ORD_BG[roundaboutState.exit - 1] ? ORD_BG[roundaboutState.exit - 1].replace(/ия$/, 'и') : ''} изход.`.replace('  ', ' '), true);
-            roundaboutState = null;
-          } else if (Date.now() - roundaboutState.t > 90000) {
-            roundaboutState = null;
           }
         }
       }
@@ -3404,20 +2731,13 @@
           if (cam.type !== 'section') continue;
           const dStart = getDistanceMeters(lat, lng, cam.lat, cam.lng);
           if (dStart > (cam.radius || 120)) continue;
-          if (typeof cam.bearing === 'number') {
-            if (angleDiff(currentHeading, cam.bearing) > 55) continue;
-          } else if (dStart > 30) {
-            if (angleDiff(currentHeading, calculateBearing(lat, lng, cam.lat, cam.lng)) > 65) continue;
-          }
-          if (isSectionRecentlyCompleted(cam.id)) continue;
-          startAvgTracker(cam);
-          break;
+          if (typeof cam.bearing === 'number' && angleDiff(currentHeading, cam.bearing) > 55) continue;
+          if (!isSectionRecentlyCompleted(cam.id)) { startAvgTracker(cam); break; }
         }
       }
 
       cameras = pruneExpiredSignals(cameras);
-      let nearestCam = null;
-      let nearestDist = Infinity;
+      let nearestCam = null, nearestDist = Infinity;
       const alertRange = getDynamicAlertRangeMeters(currentSpeed);
       const hasRouteFilter = Array.isArray(routePoly) && routePoly.length >= 2 && closestOnRoute && closestOnRoute.distMeters < 140;
       const carRem = hasRouteFilter ? remainingAlong(routePoly, closestOnRoute) : 0;
@@ -3425,27 +2745,19 @@
       for (const cam of cameras) {
         const rawDist = getDistanceMeters(lat, lng, cam.lat, cam.lng);
         if (rawDist > alertRange + ROAD_SNAP_MAX_M + 20) continue;
-
         const eff = getEffectiveCamCoords(cam);
         const d = eff.snapped ? getDistanceMeters(lat, lng, eff.lat, eff.lng) : rawDist;
         if (d > alertRange) continue;
-
         if (hasRouteFilter) {
-          const camRouteMatch = findClosestOnPolyline(eff.lat, eff.lng, routePoly);
-          if (!camRouteMatch || camRouteMatch.distMeters > 65) continue;
-          const camRem = remainingAlong(routePoly, camRouteMatch);
-          const aheadAlongRoute = carRem - camRem;
-          if (aheadAlongRoute < -15 || aheadAlongRoute > alertRange) continue;
+          const m = findClosestOnPolyline(eff.lat, eff.lng, routePoly);
+          if (!m || m.distMeters > 65) continue;
+          const ahead = carRem - remainingAlong(routePoly, m);
+          if (ahead < -15 || ahead > alertRange) continue;
         } else {
           if (d < 12) continue;
-          const brng = calculateBearing(lat, lng, eff.lat, eff.lng);
-          if (isActuallyMoving && angleDiff(currentHeading, brng) > 65) continue;
+          if (isActuallyMoving && angleDiff(currentHeading, calculateBearing(lat, lng, eff.lat, eff.lng)) > 65) continue;
         }
-
-        if (d < nearestDist) {
-          nearestDist = d;
-          nearestCam = cam;
-        }
+        if (d < nearestDist) { nearestDist = d; nearestCam = cam; }
       }
 
       const banner = document.getElementById('alertBanner');
@@ -3455,62 +2767,39 @@
         banner.classList.add('visible');
         banner.classList.toggle('police-alert', nearestCam.type === 'police');
         banner.classList.toggle('hazard-alert', nearestCam.type === 'hazard' || nearestCam.type === 'traffic');
-
-        const limitEl = document.getElementById('alertLimit');
-        const titleEl = document.getElementById('alertTitle');
-        const descEl = document.getElementById('alertDesc');
-        const metersEl = document.getElementById('alertMeters');
-
-        metersEl.textContent = Math.max(10, Math.round(nearestDist / 10) * 10);
+        document.getElementById('alertMeters').textContent = Math.max(10, Math.round(nearestDist / 10) * 10);
 
         if (nearestCam.type === 'police') {
-          limitEl.textContent = '🚓';
-          titleEl.textContent = 'ПОЛИЦИЯ / ПАТРУЛ НАПРЕД';
-          descEl.textContent = nearestCam.desc || 'Сигнал за полицейски контрол';
+          document.getElementById('alertLimit').textContent = '🚓';
+          document.getElementById('alertTitle').textContent = 'ПОЛИЦИЯ / ПАТРУЛ НАПРЕД';
+          document.getElementById('alertDesc').textContent = nearestCam.desc || 'Сигнал за полицейски контрол';
           updateHudLimitDisplay(null, !!avgSection);
-          if (lastAlertCamId !== nearestCam.id) {
-            lastAlertCamId = nearestCam.id;
-            speakBg('Внимание, полицейски патрул напред.', true, 'police');
-          }
+          if (lastAlertCamId !== nearestCam.id) { lastAlertCamId = nearestCam.id; speakBg('Внимание, полицейски патрул напред.', true, 'police'); }
           playBeep(false);
         } else if (nearestCam.type === 'hazard') {
-          limitEl.textContent = '🚧';
-          titleEl.textContent = 'ОПАСНОСТ НА ПЪТЯ';
-          descEl.textContent = nearestCam.desc || 'Препятствие или ремонт напред';
+          document.getElementById('alertLimit').textContent = '🚧';
+          document.getElementById('alertTitle').textContent = 'ОПАСНОСТ НА ПЪТЯ';
+          document.getElementById('alertDesc').textContent = nearestCam.desc || 'Препятствие или ремонт напред';
           updateHudLimitDisplay(null, !!avgSection);
-          if (lastAlertCamId !== nearestCam.id) {
-            lastAlertCamId = nearestCam.id;
-            speakBg(`Внимание, ${nearestCam.desc || 'опасност на пътя'}.`, true);
-          }
+          if (lastAlertCamId !== nearestCam.id) { lastAlertCamId = nearestCam.id; speakBg(`Внимание, ${nearestCam.desc || 'опасност на пътя'}.`, true); }
           playBeep(false);
         } else if (nearestCam.type === 'traffic') {
-          limitEl.textContent = '🚗';
-          titleEl.textContent = 'ЗАДРЪСТВАНЕ / ТРАФИК';
-          descEl.textContent = nearestCam.desc || 'Бавен трафик напред';
+          document.getElementById('alertLimit').textContent = '🚗';
+          document.getElementById('alertTitle').textContent = 'ЗАДРЪСТВАНЕ / ТРАФИК';
+          document.getElementById('alertDesc').textContent = nearestCam.desc || 'Бавен трафик напред';
           updateHudLimitDisplay(null, !!avgSection);
-          if (lastAlertCamId !== nearestCam.id) {
-            lastAlertCamId = nearestCam.id;
-            speakBg('Внимание, задръстване напред.', true);
-          }
+          if (lastAlertCamId !== nearestCam.id) { lastAlertCamId = nearestCam.id; speakBg('Внимание, задръстване напред.', true); }
           playBeep(false);
         } else {
-          limitEl.textContent = nearestCam.limit;
-          titleEl.textContent = nearestCam.type === 'section'
-            ? 'СЕКЦИОНЕН КОНТРОЛ'
-            : 'КАМЕРА ЗА СКОРОСТ';
-          descEl.textContent = nearestCam.desc || 'Контрол на скоростта напред';
+          document.getElementById('alertLimit').textContent = nearestCam.limit;
+          document.getElementById('alertTitle').textContent = nearestCam.type === 'section' ? 'СЕКЦИОНЕН КОНТРОЛ' : 'КАМЕРА ЗА СКОРОСТ';
+          document.getElementById('alertDesc').textContent = nearestCam.desc || 'Контрол на скоростта напред';
           updateHudLimitDisplay(nearestCam.limit, !!avgSection);
-          lastSignLimit = { v: nearestCam.limit, lat, lng };
-
-          if (currentSpeed > nearestCam.limit + 7) {
-            isOverspeed = true;
-          }
-
+          lastKnownLimit = { val: nearestCam.limit, est: false, lat, lng, t: Date.now() };
+          if (currentSpeed > nearestCam.limit + 7) isOverspeed = true;
           if (lastAlertCamId !== nearestCam.id) {
             lastAlertCamId = nearestCam.id;
-            const kind = nearestCam.type === 'section'
-              ? 'секционен контрол'
-              : 'камера за скорост';
+            const kind = nearestCam.type === 'section' ? 'секционен контрол' : 'камера за скорост';
             const clip = nearestCam.type === 'section' ? 'avg_speed' : 'speed_cam';
             speakBg(`Внимание, ${kind}, ограничение ${nearestCam.limit} километра в час.`, true, clip);
           }
@@ -3518,20 +2807,15 @@
         }
       } else {
         lastAlertCamId = null;
-        banner.classList.remove('visible');
-        banner.classList.remove('police-alert');
-        banner.classList.remove('hazard-alert');
-        if (avgSection) {
-          updateHudLimitDisplay(null, true);
-        } else {
+        banner.classList.remove('visible', 'police-alert', 'hazard-alert');
+        if (!avgSection) {
           const annot = limitFromRouteAnnotation(lat, lng);
-          const rl = annot || limitFromOverpass(lat, lng);
-          if (rl) {
-            updateHudLimitDisplay(rl, false, !annot && roadLimitCache.est);
-          } else if (lastSignLimit && getDistanceMeters(lat, lng, lastSignLimit.lat, lastSignLimit.lng) < 1500) {
-            updateHudLimitDisplay(lastSignLimit.v, false);
+          if (annot) {
+            updateHudLimitDisplay(annot, false, false);
           } else {
-            updateHudLimitDisplay(null, false);
+            const rl = limitFromOverpass(lat, lng);
+            if (rl && rl.val) updateHudLimitDisplay(rl.val, false, rl.est);
+            else updateHudLimitDisplay(null, false);
           }
         }
       }
@@ -3539,17 +2823,13 @@
       if (avgSection) {
         const avgKm = avgSection.distanceMeters / 1000;
         const avgHr = Math.max(1, (Date.now() - avgSection.startTime) / 1000) / 3600;
-        const curAvg = avgKm > 0.02 ? Math.round(avgKm / avgHr) : 0;
-        isOverspeed = curAvg > avgSection.limit;
+        isOverspeed = (avgKm > 0.02 ? Math.round(avgKm / avgHr) : 0) > avgSection.limit;
       } else if (!isOverspeed && currentRoadLimit && currentSpeed > currentRoadLimit + 7) {
         isOverspeed = true;
       }
 
-      speedBox.classList.toggle('overspeed', isOverspeed);
-
-      if (isOverspeed && soundEnabled) {
-        playBeep(true);
-      }
+      document.getElementById('speedometer').classList.toggle('overspeed', isOverspeed);
+      if (isOverspeed && soundEnabled) playBeep(true);
     }
 
     function toggleGps(silent = false) {
@@ -3583,22 +2863,14 @@
           gpsFixOk = true;
           lastGoodFixTime = Date.now();
           setGpsStatus('• GPS ✓', '#34d399');
-          const kmh = (typeof pos.coords.speed === 'number' && pos.coords.speed >= 0)
-            ? pos.coords.speed * 3.6
-            : 0;
+          const kmh = (typeof pos.coords.speed === 'number' && pos.coords.speed >= 0) ? pos.coords.speed * 3.6 : 0;
           updatePosition(pos.coords.latitude, pos.coords.longitude, kmh, pos.coords.heading);
         },
         (err) => {
-          if (err && err.code !== 1) {
-            gpsFixOk = false;
-            setGpsStatus('• GPS: няма сигнал');
-          }
+          if (err && err.code !== 1) { gpsFixOk = false; setGpsStatus('• GPS: няма сигнал'); }
           if (err && err.code === 1) {
-            if (!silent) alert('Достъпът до GPS е отказан от настройките.');
-            if (gpsWatchId !== null) {
-              navigator.geolocation.clearWatch(gpsWatchId);
-              gpsWatchId = null;
-            }
+            if (!silent) alert('Достъпът до GPS е отказан.');
+            if (gpsWatchId !== null) { navigator.geolocation.clearWatch(gpsWatchId); gpsWatchId = null; }
             gpsFixOk = false;
             setGpsStatus('• GPS изкл.', '#f87171');
             btn.classList.remove('active');
@@ -3611,24 +2883,17 @@
     function buildInterpolatedTrack(rawCoords) {
       const pts = [];
       for (let i = 0; i < rawCoords.length - 1; i++) {
-        const [lng1, lat1] = rawCoords[i];
-        const [lng2, lat2] = rawCoords[i + 1];
+        const [lng1, lat1] = rawCoords[i], [lng2, lat2] = rawCoords[i + 1];
         const segLen = getDistanceMeters(lat1, lng1, lat2, lng2);
-        const steps = Math.max(1, Math.ceil(segLen / 18));
+        const steps = Math.max(1, Math.ceil(segLen / 22));
         const brng = calculateBearing(lat1, lng1, lat2, lng2);
         for (let s = 0; s < steps; s++) {
           const t = s / steps;
-          pts.push({
-            lat: lat1 + (lat2 - lat1) * t,
-            lng: lng1 + (lng2 - lng1) * t,
-            heading: brng
-          });
+          pts.push({ lat: lat1 + (lat2 - lat1) * t, lng: lng1 + (lng2 - lng1) * t, heading: brng });
         }
       }
       const last = rawCoords[rawCoords.length - 1];
-      const prevHeading = pts.length > 0 ? pts[pts.length - 1].heading : 0;
-      pts.push({ lat: last[1], lng: last[0], heading: prevHeading });
-
+      pts.push({ lat: last[1], lng: last[0], heading: pts.length ? pts[pts.length - 1].heading : 0 });
       const cumDist = [0];
       for (let i = 1; i < pts.length; i++) {
         cumDist.push(cumDist[i - 1] + getDistanceMeters(pts[i - 1].lat, pts[i - 1].lng, pts[i].lat, pts[i].lng));
@@ -3640,39 +2905,28 @@
       const { pts, cumDist, totalDist } = trackObj;
       if (!pts.length) return null;
       const d = ((distMeters % totalDist) + totalDist) % totalDist;
-
-      let lo = 0;
-      let hi = cumDist.length - 1;
+      let lo = 0, hi = cumDist.length - 1;
       while (lo < hi - 1) {
         const mid = (lo + hi) >> 1;
-        if (cumDist[mid] <= d) lo = mid;
-        else hi = mid;
+        if (cumDist[mid] <= d) lo = mid; else hi = mid;
       }
-
       const span = Math.max(0.001, cumDist[hi] - cumDist[lo]);
       const t = Math.max(0, Math.min(1, (d - cumDist[lo]) / span));
-      const a = pts[lo];
-      const b = pts[hi];
-
       return {
-        lat: a.lat + (b.lat - a.lat) * t,
-        lng: a.lng + (b.lng - a.lng) * t,
-        heading: lerpAngle(a.heading, b.heading, t)
+        lat: pts[lo].lat + (pts[hi].lat - pts[lo].lat) * t,
+        lng: pts[lo].lng + (pts[hi].lng - pts[lo].lng) * t,
+        heading: lerpAngle(pts[lo].heading, pts[hi].heading, t)
       };
     }
 
     async function loadRoadSimRoute(routeKey) {
       if (simBuilding) return;
       simBuilding = true;
-
       const ep = demoRouteEndpoints[routeKey] || demoRouteEndpoints.pomorie;
-      const [sLat, sLng] = ep.start;
-      const [eLat, eLng] = ep.end;
-
+      const [sLat, sLng] = ep.start, [eLat, eLng] = ep.end;
       try {
         const url = `https://router.project-osrm.org/route/v1/driving/${sLng},${sLat};${eLng},${eLat}?overview=full&geometries=geojson`;
-        const res = await fetch(url, { signal: createTimeoutSignal(10000) });
-        const data = await res.json();
+        const data = await fetchOsrmJson(url);
         const coords = data?.routes?.[0]?.geometry?.coordinates;
         if (Array.isArray(coords) && coords.length >= 2) {
           simTrack = buildInterpolatedTrack(coords);
@@ -3687,13 +2941,7 @@
           return;
         }
       } catch (e) {}
-
-      const fallbackCoords = [
-        [sLng, sLat],
-        [(sLng + eLng) * 0.5, (sLat + eLat) * 0.5],
-        [eLng, eLat]
-      ];
-      simTrack = buildInterpolatedTrack(fallbackCoords);
+      simTrack = buildInterpolatedTrack([[sLng, sLat], [(sLng + eLng) * 0.5, (sLat + eLat) * 0.5], [eLng, eLat]]);
       simDistanceAlongTrack = 0;
       simLastTickTime = performance.now();
       simBuilding = false;
@@ -3702,38 +2950,29 @@
     function stepSimulationFrame() {
       if (!simTrack || !simTrack.pts || simTrack.pts.length < 2) return;
       const now = performance.now();
-      const dtSec = Math.min(0.25, Math.max(0.01, (now - (simLastTickTime || now)) / 1000));
+      const dtSec = Math.min(0.4, Math.max(0.01, (now - (simLastTickTime || now)) / 1000));
       simLastTickTime = now;
-
-      const speedMps = (simSpeed * 1000) / 3600;
-      simDistanceAlongTrack += speedMps * dtSec;
-
+      simDistanceAlongTrack += ((simSpeed * 1000) / 3600) * dtSec;
       if (simDistanceAlongTrack >= simTrack.totalDist) {
         simDistanceAlongTrack = simDistanceAlongTrack % simTrack.totalDist;
         prevPos = null;
       }
-
       const sample = sampleTrackAtDistance(simTrack, simDistanceAlongTrack);
-      if (sample) {
-        updatePosition(sample.lat, sample.lng, simSpeed, sample.heading, sample.heading);
-      }
+      if (sample) updatePosition(sample.lat, sample.lng, simSpeed, sample.heading);
     }
 
     async function toggleSim() {
       const btn = document.getElementById('btnSim');
       const panel = document.getElementById('simControls');
       if (simInterval || simStarting) {
-        if (simInterval) {
-          clearInterval(simInterval);
-          simInterval = null;
-        }
+        if (simInterval) { clearInterval(simInterval); simInterval = null; }
         simStarting = false;
         simTrack = null;
         simLastTickTime = 0;
         setGpsStatus('');
         btn.classList.remove('active');
         panel.classList.remove('visible');
-        updatePosition(currentPos.lat, currentPos.lng, 0);
+        updatePosition(currentPos.lat, currentPos.lng, 0, null, currentHeading);
         return;
       }
       simStarting = true;
@@ -3743,20 +2982,16 @@
       btn.classList.add('active');
       panel.classList.add('visible');
       requestWakeLock();
-      const routeKey = document.getElementById('routeSelect').value;
-      await loadRoadSimRoute(routeKey);
+      await loadRoadSimRoute(document.getElementById('routeSelect').value);
       simStarting = false;
       if (!btn.classList.contains('active')) return;
       simLastTickTime = performance.now();
       if (simInterval) clearInterval(simInterval);
-      simInterval = setInterval(stepSimulationFrame, 80);
+      simInterval = setInterval(stepSimulationFrame, LOW_SPEC_DEVICE ? 250 : 160);
     }
 
     function changeRoute() {
-      if (simInterval) {
-        const routeKey = document.getElementById('routeSelect').value;
-        loadRoadSimRoute(routeKey);
-      }
+      if (simInterval) loadRoadSimRoute(document.getElementById('routeSelect').value);
     }
 
     function adjustSimSpeed(delta) {
@@ -3766,10 +3001,7 @@
     function toggleSound() {
       soundEnabled = !soundEnabled;
       document.getElementById('btnSound').textContent = soundEnabled ? '🔊 Звук: ВКЛ' : '🔇 Звук: ИЗКЛ';
-      if (soundEnabled) {
-        unlockAudio();
-        speakBg('Звуковите сигнали са включени.', true);
-      }
+      if (soundEnabled) { unlockAudio(); speakBg('Звуковите сигнали са включени.', true); }
     }
 
     function toggleNavPanel() {
@@ -3778,213 +3010,42 @@
       const willOpen = !panel.classList.contains('visible');
       panel.classList.toggle('visible', willOpen);
       btn.classList.toggle('active', willOpen);
-      if (willOpen) {
-        setTimeout(() => document.getElementById('navInput').focus(), 80);
-      }
+      if (willOpen) setTimeout(() => document.getElementById('navInput').focus(), 80);
     }
 
-    function normalizeBgAddressQuery(rawQuery) {
-      return String(rawQuery || '')
-        .replace(/(^|\s)ж\.?\s*к(?:\.|(?![а-яa-z]))\s*/gi, '$1жилищен комплекс ')
-        .replace(/(^|\s)бул(?:\.|(?![а-яa-z]))\s*/gi, '$1булевард ')
-        .replace(/(^|\s)ул(?:\.|(?![а-яa-z]))\s*/gi, '$1улица ')
-        .replace(/(^|\s)бл(?:\.|(?![а-яa-z]))\s*/gi, '$1блок ')
-        .replace(/(^|\s)вх(?:\.|(?![а-яa-z]))\s*/gi, '$1вход ')
-        .replace(/(^|\s)кв(?:\.|(?![а-яa-z]))\s*/gi, '$1квартал ')
-        .replace(/\s+/g, ' ')
-        .trim();
-    }
-
-    const TRANSL_CYR2LAT = { 'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','ж':'zh','з':'z','и':'i','й':'y','к':'k','л':'l','м':'m','н':'n','о':'o','п':'p','р':'r','с':'s','т':'t','у':'u','ф':'f','х':'h','ц':'ts','ч':'ch','ш':'sh','щ':'sht','ъ':'a','ь':'y','ю':'yu','я':'ya' };
-    function cyrToLat(t) {
-      return String(t).toLowerCase().replace(/[а-я]/g, ch => TRANSL_CYR2LAT[ch] ?? ch);
-    }
-    function latToCyr(t) {
-      let x = String(t).toLowerCase();
-      const multi = [['sht','щ'],['sh','ш'],['ch','ч'],['zh','ж'],['ts','ц'],['yu','ю'],['ya','я'],['ia','я'],['iu','ю'],['ye','е']];
-      multi.forEach(([l, c]) => { x = x.split(l).join(c); });
-      const single = { a:'а',b:'б',v:'в',g:'г',d:'д',e:'е',z:'з',i:'и',y:'й',j:'й',k:'к',l:'л',m:'м',n:'н',o:'о',p:'п',r:'р',s:'с',t:'т',u:'у',f:'ф',h:'х',c:'ц',w:'в',x:'кс',q:'к' };
-      return x.replace(/[a-z]/g, ch => single[ch] ?? ch);
-    }
-    function titleCase(t) {
-      return String(t).replace(/(^|[\s-])([а-яa-z])/gi, (m, p, c) => p + c.toUpperCase());
-    }
-
-    function buildAddressVariants(rawQ) {
-      const norm = normalizeBgAddressQuery(rawQ).replace(/[,;]+/g, ' ').replace(/\s+/g, ' ').trim();
-      const typeRe = /^(улица|ул|булевард|бул|площад|пл|квартал|кв|жилищен|комплекс|ж\.?к\.?|street|st|str|boulevard|blvd|bul|ulitsa|ul|ulica|kv|zhk)\.?$/i;
-      const tokens = norm.split(' ').filter(w => w && !typeRe.test(w));
-      const out = [];
-      const add = (txt, approx) => {
-        const t = String(txt || '').replace(/\s+/g, ' ').replace(/^[,\s]+|[,\s]+$/g, '');
-        if (!t || t.length < 2) return;
-        if (!out.some(o => o.q.toLowerCase() === t.toLowerCase())) out.push({ q: t, approx: !!approx });
-      };
-      add(norm, false);
-      add(tokens.join(' '), false);
-
-      const numIdx = tokens.findIndex((w, i) => i > 0 && /^\d+[а-яa-z]?$/i.test(w));
-      if (numIdx > 0) {
-        const street = tokens.slice(0, numIdx).join(' ');
-        const num = tokens[numIdx];
-        const area = tokens.slice(numIdx + 1).join(' ');
-        add(`${street} ${num}`, false);
-        if (area) {
-          add(`${street} ${num} ${area}`, false);
-          add(`${street} ${area}`, true);
-        }
-        add(street, true);
-      }
-      for (let n = tokens.length - 1; n >= Math.min(2, tokens.length); n--) {
-        const part = tokens.slice(0, n).join(' ');
-        if (part.length >= 4) add(part, true);
-      }
-      // скрипт: кирилица <-> латиница
-      const base = out.slice(0, 5);
-      base.forEach(v => {
-        const hasCyr = /[а-я]/i.test(v.q);
-        const hasLat = /[a-z]/i.test(v.q);
-        if (hasLat && !hasCyr) add(titleCase(latToCyr(v.q)), v.approx);
-        else if (hasCyr && !hasLat) add(cyrToLat(v.q), v.approx);
-      });
-      return out.slice(0, 12);
-    }
-
-    async function geoFetchJson(url, ms) {
-      const opts = { headers: { 'Accept': 'application/json' } };
-      const sig = createTimeoutSignal(ms);
-      if (sig) opts.signal = sig;
-      const res = await fetch(url, opts);
-      if (!res.ok) throw new Error('http ' + res.status);
-      return await res.json();
-    }
-
-    async function geoNominatim(q) {
-      const bias = `&viewbox=${(currentPos.lng - 1.2).toFixed(3)},${(currentPos.lat + 0.9).toFixed(3)},${(currentPos.lng + 1.2).toFixed(3)},${(currentPos.lat - 0.9).toFixed(3)}`;
-      const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=bg&accept-language=bg&limit=6${bias}&q=${encodeURIComponent(q)}`;
-      const arr = await geoFetchJson(url, 9000);
-      return (Array.isArray(arr) ? arr : []).map(p => ({
-        lat: parseFloat(p.lat), lon: parseFloat(p.lon),
-        label: String(p.display_name || '').split(',').slice(0, 3).join(',').trim()
-      }));
-    }
-
-    async function geoPhoton(q) {
-      const url = `https://photon.komoot.io/api/?limit=6&lat=${currentPos.lat.toFixed(4)}&lon=${currentPos.lng.toFixed(4)}&bbox=22.3,41.2,28.7,44.3&q=${encodeURIComponent(q)}`;
-      const data = await geoFetchJson(url, 9000);
-      return ((data && data.features) || []).filter(f => !f.properties || !f.properties.countrycode || f.properties.countrycode === 'BG').map(f => {
-        const pr = f.properties || {};
-        const street = pr.street ? `${pr.street}${pr.housenumber ? ' ' + pr.housenumber : ''}` : (pr.name || '');
-        const label = [street || pr.name, pr.district || pr.locality, pr.city || pr.county || pr.state].filter(Boolean).join(', ');
-        const c = f.geometry && f.geometry.coordinates;
-        return { lat: c ? c[1] : NaN, lon: c ? c[0] : NaN, label: label || pr.name || 'Място' };
-      });
-    }
-
-    function mergeGeoResults(lists) {
-      const seen = new Set();
-      const res = [];
-      for (const l of lists) {
-        for (const p of l) {
-          if (!Number.isFinite(p.lat) || !Number.isFinite(p.lon)) continue;
-          if (p.lat < 41 || p.lat > 44.5 || p.lon < 22 || p.lon > 29) continue;
-          const k = p.lat.toFixed(4) + '|' + p.lon.toFixed(4);
-          if (seen.has(k)) continue;
-          seen.add(k);
-          res.push(p);
-        }
-      }
-      return res;
-    }
-
-    function renderGeoResults(resultsEl, places, note) {
-      resultsEl.innerHTML = '';
-      if (note) {
-        const n = document.createElement('div');
-        n.className = 'nav-result-item';
-        n.style.color = '#fbbf24';
-        n.textContent = note;
-        resultsEl.appendChild(n);
-      }
-      places.slice(0, 8).forEach(p => {
-        const item = document.createElement('div');
-        item.className = 'nav-result-item';
-        const distKm = (getDistanceMeters(currentPos.lat, currentPos.lng, p.lat, p.lon) / 1000).toFixed(1);
-        const strongEl = document.createElement('strong');
-        strongEl.textContent = p.label;
-        const distSpan = document.createElement('span');
-        distSpan.style.color = '#38bdf8';
-        distSpan.style.fontSize = '11px';
-        distSpan.textContent = ` (~${distKm} км)`;
-        item.append(strongEl, distSpan);
-        item.addEventListener('click', () => startNavigation(p.lat, p.lon, p.label));
-        resultsEl.appendChild(item);
-      });
-    }
-
-    let searchSeq = 0;
     async function searchDestination() {
       const rawQ = document.getElementById('navInput').value.trim();
       if (!rawQ) return;
-      const mySeq = ++searchSeq;
       const resultsEl = document.getElementById('navResults');
       resultsEl.innerHTML = '<div class="nav-result-item">Търсене...</div>';
-
-      // координати, въведени директно
-      const cm = rawQ.match(/^\s*(-?\d{1,2}\.\d+)\s*[,; ]\s*(-?\d{1,3}\.\d+)\s*$/);
-      if (cm) {
-        const la = parseFloat(cm[1]), lo = parseFloat(cm[2]);
-        renderGeoResults(resultsEl, [{ lat: la, lon: lo, label: `Точка (${la.toFixed(5)}, ${lo.toFixed(5)})` }]);
-        return;
-      }
-
-      const variants = buildAddressVariants(rawQ);
-      let anyNetworkOk = false;
-      const tryVariant = async (v) => {
-        const r = await Promise.allSettled([geoNominatim(v.q), geoPhoton(v.q)]);
-        const lists = [];
-        r.forEach(x => { if (x.status === 'fulfilled') { anyNetworkOk = true; lists.push(x.value); } });
-        return mergeGeoResults(lists);
-      };
-
       try {
-        // най-добрите варианти паралелно, после останалите един по един
-        const first = variants.slice(0, 2);
-        const firstRes = await Promise.all(first.map(tryVariant));
-        if (mySeq !== searchSeq) return;
-        let merged = mergeGeoResults(firstRes);
-        let note = '';
-        if (!merged.length) {
-          for (let i = 2; i < variants.length; i++) {
-            await new Promise(r => setTimeout(r, 250));
-            if (mySeq !== searchSeq) return;
-            const found = await tryVariant(variants[i]);
-            if (found.length) {
-              merged = found;
-              if (variants[i].approx) note = `Точният номер/адрес не е намерен – показвам „${variants[i].q}“.`;
-              break;
-            }
-          }
-        }
-        if (mySeq !== searchSeq) return;
-        if (!merged.length) {
-          resultsEl.innerHTML = anyNetworkOk
-            ? '<div class="nav-result-item">Не намерих адреса. Опитай само улица и град, или цъкни на картата.</div>'
-            : '<div class="nav-result-item">Няма връзка с търсачката. Провери интернета.</div>';
+        const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=bg&accept-language=bg&limit=6&q=${encodeURIComponent(rawQ)}`;
+        const res = await fetch(url, { signal: createTimeoutSignal(8000) });
+        const arr = await res.json();
+        resultsEl.innerHTML = '';
+        if (!Array.isArray(arr) || !arr.length) {
+          resultsEl.innerHTML = '<div class="nav-result-item">Не намерих адреса. Опитай пак или цъкни на картата.</div>';
           return;
         }
-        merged.sort((x, y) => getDistanceMeters(currentPos.lat, currentPos.lng, x.lat, x.lon) - getDistanceMeters(currentPos.lat, currentPos.lng, y.lat, y.lon));
-        renderGeoResults(resultsEl, merged, note);
+        arr.forEach(p => {
+          const lat = parseFloat(p.lat), lon = parseFloat(p.lon);
+          const label = String(p.display_name || '').split(',').slice(0, 3).join(',').trim();
+          const distKm = (getDistanceMeters(currentPos.lat, currentPos.lng, lat, lon) / 1000).toFixed(1);
+          const item = document.createElement('div');
+          item.className = 'nav-result-item';
+          item.innerHTML = `<strong>${label}</strong> <span style="color:#38bdf8;font-size:11px;">(~${distKm} км)</span>`;
+          item.addEventListener('click', () => startNavigation(lat, lon, label));
+          resultsEl.appendChild(item);
+        });
       } catch (e) {
-        resultsEl.innerHTML = '<div class="nav-result-item">Грешка при търсене. Провери интернета.</div>';
+        resultsEl.innerHTML = '<div class="nav-result-item">Грешка при търсене.</div>';
       }
     }
 
     function formatDurationMinutes(sec) {
       const totalMin = Math.max(1, Math.round((sec || 0) / 60));
       if (totalMin < 60) return `${totalMin} мин`;
-      const h = Math.floor(totalMin / 60);
-      const m = totalMin % 60;
+      const h = Math.floor(totalMin / 60), m = totalMin % 60;
       return m > 0 ? `${h} ч ${m} мин` : `${h} ч`;
     }
 
@@ -3992,21 +3053,13 @@
       const altRow = document.getElementById('routeAltRow');
       if (!altRow) return;
       altRow.innerHTML = '';
-
-      if (!Array.isArray(availableRoutes) || availableRoutes.length <= 1) {
-        return;
-      }
-
+      if (!Array.isArray(availableRoutes) || availableRoutes.length <= 1) return;
       availableRoutes.forEach((rt, idx) => {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = `btn-alt${idx === selectedRouteIdx ? ' active' : ''}`;
-        const km = ((rt.distance || 0) / 1000).toFixed(1);
-        const dur = formatDurationMinutes(rt.duration);
-        btn.textContent = `${rt.shortLabel || `Вариант ${idx + 1}`}: ${km} км • ${dur}`;
-        btn.onclick = () => {
-          applySelectedRoute(idx, true);
-        };
+        btn.textContent = `${rt.shortLabel || `Вариант ${idx + 1}`}: ${((rt.distance || 0) / 1000).toFixed(1)} км • ${formatDurationMinutes(rt.duration)}`;
+        btn.onclick = () => applySelectedRoute(idx, true);
         altRow.appendChild(btn);
       });
     }
@@ -4017,50 +3070,29 @@
       const route = availableRoutes[idx];
       activeRouteCoords = (route.geometry?.coordinates || []).slice();
       activeRouteColor = route.tagType === 'shortest' ? '#fbbf24' : '#38bdf8';
-
       setRouteGeoJson(route.geometry, activeRouteColor);
-
       routeSteps = [];
-      if (route.legs) {
-        route.legs.forEach(leg => {
-          if (leg.steps) routeSteps = routeSteps.concat(leg.steps);
-        });
-      }
+      if (route.legs) route.legs.forEach(leg => { if (leg.steps) routeSteps = routeSteps.concat(leg.steps); });
       announcedStepIdx = -1;
-      passedStepIdx = (routeSteps[0] && routeSteps[0].maneuver && routeSteps[0].maneuver.type === 'depart') ? 0 : -1;
+      passedStepIdx = (routeSteps[0]?.maneuver?.type === 'depart') ? 0 : -1;
       stepMinDist = Infinity;
       announceStage = { idx: -1, stage: 0 };
-      roundaboutState = null;
       offRouteCount = 0;
       routeMaxspeed = parseRouteMaxspeed(route);
       routeFullCoords = routeMaxspeed ? (route.geometry.coordinates || []) : null;
       limitSegHint = 0;
-      if (activeRouteCoords.length >= 2) {
-        currentHeading = routeBearingAhead(activeRouteCoords, 0);
-        const ae = document.getElementById('carArrowInner');
-        if (ae) ae.style.transform = is3D ? 'rotate(0deg)' : `rotate(${currentHeading.toFixed(1)}deg)`;
-        if (map && followMode && is3D) map.jumpTo({ bearing: currentHeading });
-      }
-
       const km = ((route.distance || 0) / 1000).toFixed(1);
       const dur = formatDurationMinutes(route.duration);
       document.getElementById('routeStats').textContent = `${km} км • ${dur}`;
-
       const firstStep = routeSteps[passedStepIdx + 1] || routeSteps[0];
-      const firstAction = firstStep ? translateManeuver(firstStep) : 'Следвайте маршрута';
-      document.getElementById('routeManeuver').textContent = `${route.label || ''} • ${firstAction}`.trim();
+      document.getElementById('routeManeuver').textContent = `${route.label || ''} • ${firstStep ? translateManeuver(firstStep) : 'Следвайте маршрута'}`.trim();
       renderAlternativeButtons();
-
-      if (announce) {
-        const spokenName = route.spokenLabel || 'избрания маршрут';
-        speakBg(`Маршрутът е зададен по ${spokenName}, ${km.replace('.', ',')} километра.`, true);
-      }
+      if (announce) speakBg(`Маршрутът е зададен по ${route.spokenLabel || 'избрания маршрут'}, ${km.replace('.', ',')} километра.`, true);
     }
 
     async function startNavigation(destLat, destLng, label) {
       if (!isGpsFresh() && !simInterval && !simStarting) {
-        const goOn = confirm('Още няма точен GPS сигнал — началната точка може да е грешна. Да продължа ли?');
-        if (!goOn) return;
+        if (!confirm('Още няма точен GPS сигнал — началната точка може да е грешна. Да продължа ли?')) return;
       }
       activeDest = { lat: destLat, lng: destLng, label };
       document.getElementById('navPanel').classList.remove('visible');
@@ -4080,84 +3112,33 @@
       try {
         const url = `https://router.project-osrm.org/route/v1/driving/${currentPos.lng},${currentPos.lat};${destLng},${destLat}?overview=full&geometries=geojson&steps=true&alternatives=true`;
         const data = await fetchOsrmJson(url);
-        if (!data.routes || data.routes.length === 0) {
-          failNavigation('Не е намерен маршрут.');
-          return;
-        }
-
-        const rawRoutes = data.routes.slice(0, 3);
-        let fastestIdx = 0;
-        let shortestIdx = 0;
-        for (let i = 1; i < rawRoutes.length; i++) {
-          if ((rawRoutes[i].duration || Infinity) < (rawRoutes[fastestIdx].duration || Infinity)) {
-            fastestIdx = i;
-          }
-          if ((rawRoutes[i].distance || Infinity) < (rawRoutes[shortestIdx].distance || Infinity)) {
-            shortestIdx = i;
-          }
-        }
-
-        availableRoutes = rawRoutes.map((r, i) => {
-          const isFastest = i === fastestIdx;
-          const isShortest = i === shortestIdx && shortestIdx !== fastestIdx;
-          if (isFastest) {
-            return {
-              ...r,
-              tagType: 'fastest',
-              label: '⚡ Най-бърз',
-              shortLabel: '⚡ Най-бърз',
-              spokenLabel: 'най-бързия маршрут'
-            };
-          }
-          if (isShortest) {
-            return {
-              ...r,
-              tagType: 'shortest',
-              label: '📏 Най-къс',
-              shortLabel: '📏 Най-къс',
-              spokenLabel: 'най-късия маршрут'
-            };
-          }
-          return {
-            ...r,
-            tagType: 'alt',
-            label: `🔀 Алтернатива ${i + 1}`,
-            shortLabel: `🔀 Вариант ${i + 1}`,
-            spokenLabel: 'алтернативния маршрут'
-          };
-        });
-
-        applySelectedRoute(fastestIdx, true);
-
+        if (!data.routes || !data.routes.length) { failNavigation('Не е намерен маршрут.'); return; }
+        availableRoutes = data.routes.slice(0, 3).map((r, i) => ({
+          ...r,
+          tagType: i === 0 ? 'fastest' : 'alt',
+          label: i === 0 ? '⚡ Най-бърз' : `🔀 Алтернатива ${i + 1}`,
+          shortLabel: i === 0 ? '⚡ Най-бърз' : `🔀 Вариант ${i + 1}`,
+          spokenLabel: i === 0 ? 'най-бързия маршрут' : 'алтернативния маршрут'
+        }));
+        applySelectedRoute(0, true);
         const bounds = new maplibregl.LngLatBounds();
         bounds.extend([currentPos.lng, currentPos.lat]);
         bounds.extend([destLng, destLat]);
         setFollowMode(false);
-        map.fitBounds(bounds, { padding: 70, duration: 800 });
+        map.fitBounds(bounds, { padding: 70, duration: 600 });
       } catch (e) {
         failNavigation('Грешка при изчисляване на маршрут.');
       }
     }
 
     function clearRoute() {
-      activeDest = null;
-      availableRoutes = [];
-      selectedRouteIdx = 0;
-      activeRouteCoords = [];
-      activeRouteColor = '#38bdf8';
-      routeSteps = [];
-      announcedStepIdx = -1;
-      passedStepIdx = -1;
-      stepMinDist = Infinity;
-      isRerouting = false;
+      activeDest = null; availableRoutes = []; selectedRouteIdx = 0; activeRouteCoords = [];
+      routeSteps = []; announcedStepIdx = -1; passedStepIdx = -1; stepMinDist = Infinity; isRerouting = false;
       document.getElementById('routeInfoBar').classList.remove('visible');
       document.getElementById('routeAltRow').innerHTML = '';
       syncSimControlsOffset();
       setRouteGeoJson(null);
-      if (destMarker) {
-        destMarker.remove();
-        destMarker = null;
-      }
+      if (destMarker) { destMarker.remove(); destMarker = null; }
     }
 
     function failNavigation(msg) {
@@ -4170,41 +3151,24 @@
 
     function toggleLimitField() {
       const t = document.getElementById('newType').value;
-      const showLimit = (t === 'fixed' || t === 'section');
-      document.getElementById('limitGroup').style.display = showLimit ? 'block' : 'none';
+      document.getElementById('limitGroup').style.display = (t === 'fixed' || t === 'section') ? 'block' : 'none';
     }
 
-    function openAddModal() {
-      toggleLimitField();
-      document.getElementById('addModal').classList.add('visible');
-    }
-
-    function closeAddModal() {
-      document.getElementById('addModal').classList.remove('visible');
-    }
+    function openAddModal() { toggleLimitField(); document.getElementById('addModal').classList.add('visible'); }
+    function closeAddModal() { document.getElementById('addModal').classList.remove('visible'); }
 
     async function quickReportSignal(type, defaultDesc) {
-      if (!hasReliableLocationForReport()) return;
-      if (!reportCooldownOk()) return;
+      if (!hasReliableLocationForReport() || !reportCooldownOk()) return;
       const nowTs = Date.now();
       const cam = {
-        id: createUniqueSignalId(),
-        lat: Number(currentPos.lat.toFixed(6)),
-        lng: Number(currentPos.lng.toFixed(6)),
-        type,
-        limit: 0,
-        desc: defaultDesc,
-        votes: 1,
-        custom: true,
-        createdAt: nowTs,
-        updatedAt: nowTs
+        id: createUniqueSignalId(), lat: Number(currentPos.lat.toFixed(6)), lng: Number(currentPos.lng.toFixed(6)),
+        type, limit: 0, desc: defaultDesc, votes: 1, custom: true, createdAt: nowTs, updatedAt: nowTs
       };
       cameras.push(cam);
       saveCamsStorage();
       renderCameras(true);
       await pushLiveSignalToCloud(cam, false);
-      const label = type === 'police' ? 'полиция' : (type === 'hazard' ? 'опасност' : 'задръстване');
-      speakBg(`Сигналът за ${label} е добавен.`, true);
+      speakBg(`Сигналът е добавен.`, true);
     }
 
     async function saveNewCamera() {
@@ -4214,40 +3178,18 @@
       const isSpeedCam = (type === 'fixed' || type === 'section');
       if (!isSpeedCam && !reportCooldownOk()) return;
       const limit = isSpeedCam ? parseInt(document.getElementById('newLimit').value, 10) : 0;
-      const fallbackDesc = type === 'police' ? 'Полицейски патрул'
-        : (type === 'hazard' ? 'Опасност / Ремонт на пътя'
-        : (type === 'traffic' ? 'Задръстване / Бавен трафик'
-        : (type === 'section' ? 'Секционен контрол (Средна скорост)' : 'Стационарна камера')));
-      const desc = document.getElementById('newDesc').value.trim() || fallbackDesc;
-
-      let lat = currentPos.lat;
-      let lng = currentPos.lng;
-      if (posMode === 'center' && map) {
-        const c = map.getCenter();
-        lat = c.lat;
-        lng = c.lng;
-      }
-
+      const desc = document.getElementById('newDesc').value.trim() || getTypeTitle({ type });
+      let lat = currentPos.lat, lng = currentPos.lng;
+      if (posMode === 'center' && map) { const c = map.getCenter(); lat = c.lat; lng = c.lng; }
       const nowTs = Date.now();
       const newCam = {
-        id: createUniqueSignalId(),
-        lat: Number(lat.toFixed(6)),
-        lng: Number(lng.toFixed(6)),
-        type,
-        limit,
-        desc,
-        votes: 1,
-        custom: true,
-        createdAt: nowTs,
-        updatedAt: nowTs
+        id: createUniqueSignalId(), lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)),
+        type, limit, desc, votes: 1, custom: true, createdAt: nowTs, updatedAt: nowTs
       };
-
       cameras.push(newCam);
       saveCamsStorage();
       renderCameras(true);
-      if (TEMPORARY_SIGNAL_TYPES.has(newCam.type)) {
-        await pushLiveSignalToCloud(newCam, false);
-      }
+      if (TEMPORARY_SIGNAL_TYPES.has(newCam.type)) await pushLiveSignalToCloud(newCam, false);
       document.getElementById('newDesc').value = '';
       closeAddModal();
       speakBg('Новият сигнал е добавен.', true);
@@ -4255,299 +3197,44 @@
 
     function exportAddedCameras() {
       const added = cameras.filter(c => c.custom === true);
-      if (added.length === 0) {
-        alert('Няма добавени нови сигнали за копиране.');
-        return;
-      }
+      if (!added.length) { alert('Няма добавени нови сигнали.'); return; }
       const text = JSON.stringify(added, null, 2);
-      navigator.clipboard?.writeText(text).then(() => {
-        alert(`Копирани са ${added.length} нови сигнала в клипборда.`);
-      }).catch(() => {
-        prompt('Копирай списъка с нови сигнали:', text);
-      });
+      navigator.clipboard?.writeText(text).then(() => alert(`Копирани са ${added.length} сигнала.`)).catch(() => prompt('Копирай:', text));
     }
 
     (function sectionsBuilderModule() {
-      const ROAD = {
-        trakia: ['АМ Тракия', 140], struma: ['АМ Струма', 140], hemus: ['АМ Хемус', 140], maritsa: ['АМ Марица', 140],
-        tangent: ['Северна скоростна тангента', 80],
-        i1: ['Път I-1', 90], i2: ['Път I-2', 90], i3: ['Път I-3', 90], i4: ['Път I-4', 90], i5: ['Път I-5', 90], i6: ['Път I-6', 90]
-      };
-
-      const PAIRS = [
-        ['trakia', 'Вакарел', 'Ихтиман'], ['trakia', 'Цалапица', 'Радиново'],
-        ['struma', 'Сандански', 'Дамяница'], ['struma', 'Българчево', 'Покровник'],
-        ['hemus', 'Девня', 'Игнатиево'], ['hemus', 'Белокопитово', 'Каспичан'],
-        ['maritsa', 'Любимец', 'Момково'], ['maritsa', 'Момково', 'Свиленград'], ['maritsa', 'Харманли', 'Любимец'],
-        ['tangent', 'Илиянци', 'Чепинци'],
-        ['i1', 'Слатино', 'Кочериново'], ['i1', 'Жеглица', 'Срацимирово'],
-        ['i2', 'Струйно', 'Шумен'],
-        ['i3', 'Долни Дъбник', 'Телиш'],
-        ['i4', 'Български извор', 'Сопот'],
-        ['i5', 'Тръстеник', 'Обретеник'], ['i5', 'Одаланик', 'Тръстеник'], ['i5', 'Полски Тръмбеш', 'Поликраище'],
-        ['i6', 'Беланица', 'Радомир']
-      ];
-      const SECTIONS = [];
-      for (const [road, a, b] of PAIRS) {
-        SECTIONS.push({ road, from: a, to: b });
-        SECTIONS.push({ road, from: b, to: a });
+      const ROAD = { trakia: ['АМ Тракия', 140], struma: ['АМ Струма', 140], hemus: ['АМ Хемус', 140], i1: ['Път I-1', 90], i6: ['Път I-6', 90] };
+      const PAIRS = [['trakia', 'Вакарел', 'Ихтиман'], ['trakia', 'Цалапица', 'Радиново'], ['struma', 'Сандански', 'Дамяница'], ['hemus', 'Девня', 'Игнатиево'], ['i6', 'Беланица', 'Радомир']];
+      window.openSectionsBuilder = () => document.getElementById('sectionsModal').classList.add('visible');
+      window.closeSectionsBuilder = () => document.getElementById('sectionsModal').classList.remove('visible');
+      const host = document.getElementById('sb_limits');
+      for (const [k, [label, lim]] of Object.entries(ROAD)) {
+        const l = document.createElement('div'); l.textContent = label;
+        const inp = document.createElement('input'); inp.id = 'sb_lim_' + k; inp.type = 'number'; inp.value = lim;
+        host.append(l, inp);
       }
-
-      const START_RADIUS_M = 300;
-
-      window.openSectionsBuilder = function () { document.getElementById('sectionsModal').classList.add('visible'); };
-      window.closeSectionsBuilder = function () { document.getElementById('sectionsModal').classList.remove('visible'); };
-
-      function toRad(d) { return d * Math.PI / 180; }
-      function distM(a, b) {
-        const R = 6371e3, dp = toRad(b.lat - a.lat), dl = toRad(b.lng - a.lng);
-        const x = Math.sin(dp / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dl / 2) ** 2;
-        return R * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
-      }
-      function bearingDeg(a, b) {
-        const p1 = toRad(a.lat), p2 = toRad(b.lat), dl = toRad(b.lng - a.lng);
-        const y = Math.sin(dl) * Math.cos(p2);
-        const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl);
-        return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
-      }
-
-      function pickPair(candA, candB, maxM = 45000) {
-        let best = null;
-        for (const a of candA) for (const b of candB) {
-          const d = distM(a, b);
-          if (d < 300) continue;
-          if (!best || d < best.d) best = { a, b, d };
-        }
-        return best && best.d <= maxM ? best : null;
-      }
-
-      function mainRoadFromRoute(route) {
-        const steps = [];
-        for (const leg of (route.legs || [])) for (const st of (leg.steps || [])) steps.push(st);
-        const keyOf = st => String(st.ref || st.name || '').trim();
-        const tot = new Map();
-        for (const st of steps) {
-          const k = keyOf(st);
-          if (!k) continue;
-          tot.set(k, (tot.get(k) || 0) + (st.distance || 0));
-        }
-        let best = null, bd = 0;
-        for (const [k, v] of tot) if (v > bd) { best = k; bd = v; }
-        if (!best) return null;
-        const coords = [];
-        let len = 0;
-        for (const st of steps) {
-          if (keyOf(st) !== best) continue;
-          for (const c of (st.geometry?.coordinates || [])) coords.push(c);
-          len += st.distance || 0;
-        }
-        if (coords.length < 2) return null;
-        const start = { lat: coords[0][1], lng: coords[0][0] };
-        const last = coords[coords.length - 1];
-        const end = { lat: last[1], lng: last[0] };
-        let acc = 0, ahead = null;
-        for (let i = 1; i < coords.length; i++) {
-          const p = { lat: coords[i][1], lng: coords[i][0] };
-          acc += distM({ lat: coords[i - 1][1], lng: coords[i - 1][0] }, p);
-          if (acc >= 500) { ahead = p; break; }
-        }
-        const bearing = Math.round(bearingDeg(start, ahead || end));
-        return { key: best, len, start, end, bearing };
-      }
-
-      const candCache = new Map();
-      const NAME_OVERRIDE = {};
-      let results = [];
-      let lastReqAt = 0;
-
-      const $ = id => document.getElementById(id);
-      const sleep = ms => new Promise(r => setTimeout(r, ms));
-      const tsig = ms => createTimeoutSignal(ms);
-      function log(t) { const el = $('sb_log'); el.textContent += t + '\n'; el.scrollTop = el.scrollHeight; }
-
-      async function throttled(minGap) {
-        const wait = lastReqAt + minGap - Date.now();
-        if (wait > 0) await sleep(wait);
-        lastReqAt = Date.now();
-      }
-
-      async function getCandidates(name) {
-        const q = NAME_OVERRIDE[name] || name;
-        if (candCache.has(q)) return candCache.get(q);
-        await throttled(1100);
-        const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=bg&accept-language=bg&limit=8&q=${encodeURIComponent(q)}`;
-        const res = await fetch(url, { signal: tsig(15000) });
-        if (!res.ok) throw new Error('Nominatim ' + res.status);
-        const arr = await res.json();
-        const all = (Array.isArray(arr) ? arr : [])
-          .map(p => ({ lat: parseFloat(p.lat), lng: parseFloat(p.lon), cls: p.class, name: p.display_name }))
-          .filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lng));
-        const places = all.filter(p => p.cls === 'place' || p.cls === 'boundary');
-        const out = places.length ? places : all;
-        candCache.set(q, out);
-        return out;
-      }
-
-      async function getRoute(a, b) {
-        const url = `https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=false&geometries=geojson&steps=true`;
-        for (let attempt = 0; attempt < 2; attempt++) {
-          await throttled(400);
+      document.getElementById('sb_btnRun').addEventListener('click', async () => {
+        const prog = document.getElementById('sb_progress');
+        prog.textContent = 'Търсене на отсечки...';
+        const out = [];
+        for (let i = 0; i < PAIRS.length; i++) {
+          const [rk, a, b] = PAIRS[i];
           try {
-            const res = await fetch(url, { signal: tsig(15000) });
-            if (!res.ok) continue;
-            const data = await res.json();
-            if (data && data.routes && data.routes[0]) return data.routes[0];
-          } catch (e) {}
-        }
-        return null;
-      }
-
-      function currentLimits() {
-        const lim = {};
-        for (const k of Object.keys(ROAD)) {
-          const v = parseInt($('sb_lim_' + k).value, 10);
-          lim[k] = Number.isFinite(v) && v >= 30 && v <= 160 ? v : ROAD[k][1];
-        }
-        return lim;
-      }
-
-      async function run() {
-        $('sb_btnRun').disabled = true;
-        $('sb_log').textContent = '';
-        results = [];
-        const unresolved = new Set();
-        const limits = currentLimits();
-
-        for (let i = 0; i < SECTIONS.length; i++) {
-          const s = SECTIONS[i];
-          $('sb_progress').textContent = `Отсечка ${i + 1} от ${SECTIONS.length}: ${s.from} → ${s.to}`;
-          try {
-            const ca = await getCandidates(s.from);
-            const cb = await getCandidates(s.to);
-            if (!ca.length) unresolved.add(s.from);
-            if (!cb.length) unresolved.add(s.to);
-            if (!ca.length || !cb.length) continue;
-            const pair = pickPair(ca, cb);
-            if (!pair) {
-              log(`⚠ ${s.from} – ${s.to}: местата са твърде далече едно от друго (проверете имената)`);
-              unresolved.add(s.from); unresolved.add(s.to);
-              continue;
+            const ra = await (await fetch(`https://nominatim.openstreetmap.org/search?format=json&countrycodes=bg&limit=1&q=${encodeURIComponent(a)}`, { signal: createTimeoutSignal(7000) })).json();
+            const rb = await (await fetch(`https://nominatim.openstreetmap.org/search?format=json&countrycodes=bg&limit=1&q=${encodeURIComponent(b)}`, { signal: createTimeoutSignal(7000) })).json();
+            if (ra[0] && rb[0]) {
+              const lim = parseInt(document.getElementById('sb_lim_' + rk).value, 10) || ROAD[rk][1];
+              out.push({ id: 950000000 + i, startLat: +parseFloat(ra[0].lat).toFixed(6), startLng: +parseFloat(ra[0].lon).toFixed(6), endLat: +parseFloat(rb[0].lat).toFixed(6), endLng: +parseFloat(rb[0].lon).toFixed(6), limit: lim, desc: `${ROAD[rk][0]}: ${a} → ${b}`, approx: true });
             }
-            const route = await getRoute(pair.a, pair.b);
-            if (!route) { log(`⚠ ${s.from} → ${s.to}: няма маршрут`); continue; }
-            const main = mainRoadFromRoute(route);
-            if (!main) { log(`⚠ ${s.from} → ${s.to}: не е намерен основен път`); continue; }
-            const straight = pair.d;
-            const flags = [];
-            if (main.len < 1500) flags.push('къса');
-            if (main.len > 45000) flags.push('дълга');
-            if (main.len < (route.distance || 0) * 0.5) flags.push('малка част от маршрута');
-            if (route.distance && route.distance > straight * 1.7) flags.push('голям завой');
-            const [roadName] = ROAD[s.road];
-            results.push({
-              id: 950000000 + i,
-              startLat: +main.start.lat.toFixed(6), startLng: +main.start.lng.toFixed(6),
-              endLat: +main.end.lat.toFixed(6), endLng: +main.end.lng.toFixed(6),
-              limit: limits[s.road],
-              desc: `${roadName}: ${s.from} → ${s.to} (средна скорост, приблизително)`,
-              radius: START_RADIUS_M,
-              minLen: Math.max(500, Math.round(main.len * 0.6)),
-              bearing: main.bearing,
-              approx: true,
-              _key: main.key, _lenKm: +(main.len / 1000).toFixed(1), _flags: flags
-            });
-          } catch (e) {
-            log(`✖ ${s.from} → ${s.to}: ${e.message || e}`);
-          }
+          } catch (e) {}
+          await new Promise(r => setTimeout(r, 900));
         }
-
-        $('sb_progress').textContent = `Готово: ${results.length} от ${SECTIONS.length} отсечки.`;
-        renderUnresolved([...unresolved]);
-        renderResults();
-        if (results.length) saveAndApply();
-        $('sb_btnRun').disabled = false;
-      }
-
-      function renderUnresolved(names) {
-        const box = $('sb_unresolvedBox'), host = $('sb_unresolved');
-        host.textContent = '';
-        if (!names.length) { box.style.display = 'none'; return; }
-        box.style.display = 'block';
-        for (const n of names) {
-          const row = document.createElement('div');
-          row.style.margin = '6px 0';
-          const label = document.createElement('span');
-          label.textContent = n + ' → ';
-          const inp = document.createElement('input');
-          inp.value = NAME_OVERRIDE[n] || n;
-          inp.dataset.orig = n;
-          inp.className = 'ovr';
-          row.append(label, inp);
-          host.appendChild(row);
-        }
-      }
-
-      function renderResults() {
-        const box = $('sb_resultBox'), table = $('sb_resultTable');
-        table.textContent = '';
-        if (!results.length) { box.style.display = 'none'; return; }
-        box.style.display = 'block';
-        const warn = results.filter(r => r._flags.length).length;
-        $('sb_resultTitle').textContent = `${results.length} отсечки, от тях ${warn} със ⚠`;
-        const head = document.createElement('tr');
-        for (const h of ['', 'Отсечка', 'км', 'Път']) { const th = document.createElement('th'); th.textContent = h; head.appendChild(th); }
-        table.appendChild(head);
-        for (const r of results) {
-          const tr = document.createElement('tr');
-          const c1 = document.createElement('td'); c1.textContent = r._flags.length ? '⚠' : '✓'; c1.className = r._flags.length ? 'sb-warn' : 'sb-ok';
-          const c2 = document.createElement('td'); c2.textContent = r.desc.replace(' (средна скорост, приблизително)', '') + (r._flags.length ? ' [' + r._flags.join(', ') + ']' : '');
-          const c3 = document.createElement('td'); c3.textContent = r._lenKm;
-          const c4 = document.createElement('td'); c4.textContent = r._key;
-          tr.append(c1, c2, c3, c4);
-          table.appendChild(tr);
-        }
-      }
-
-      function saveAndApply() {
-        const list = cleanList();
-        safeStorageSet(STORAGE_SECTIONS_KEY, JSON.stringify(list));
-        applySectionsList(list);
-        $('sb_progress').textContent += ' Включени в приложението.';
-      }
-
-      function cleanList() {
-        return results.map(r => { const o = { ...r }; delete o._key; delete o._lenKm; delete o._flags; return o; });
-      }
-
-      $('sb_btnRun').addEventListener('click', run);
-      $('sb_btnRetry').addEventListener('click', () => {
-        document.querySelectorAll('.ovr').forEach(inp => {
-          const v = inp.value.trim();
-          if (v && v !== inp.dataset.orig) NAME_OVERRIDE[inp.dataset.orig] = v;
-        });
-        run();
+        if (out.length) {
+          safeStorageSet(STORAGE_SECTIONS_KEY, JSON.stringify(out));
+          applySectionsList(out);
+          prog.textContent = `Включени са ${out.length} отсечки.`;
+        } else prog.textContent = 'Няма намерени отсечки.';
       });
-      $('sb_btnCopy').addEventListener('click', async () => {
-        const text = JSON.stringify(cleanList(), null, 2);
-        try { await navigator.clipboard.writeText(text); alert('Копирано.'); }
-        catch (e) { prompt('Копирайте:', text); }
-      });
-      $('sb_btnDownload').addEventListener('click', () => {
-        const blob = new Blob([JSON.stringify(cleanList(), null, 2)], { type: 'application/json' });
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = 'sections.json';
-        a.click();
-      });
-
-      (function initLimits() {
-        const host = $('sb_limits');
-        for (const [k, [label, lim]] of Object.entries(ROAD)) {
-          const l = document.createElement('div'); l.textContent = label;
-          const inp = document.createElement('input'); inp.id = 'sb_lim_' + k; inp.type = 'number'; inp.value = lim;
-          host.append(l, inp);
-        }
-      })();
     })();
 
     initMap();
