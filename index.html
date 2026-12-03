@@ -765,7 +765,7 @@
     const TEMPORARY_SIGNAL_TYPES = new Set(['police', 'hazard', 'traffic']);
     const TEMP_SIGNAL_TTL_MS = 2 * 60 * 60 * 1000;
     const REROUTE_DIST_THRESHOLD_M = 90;
-    const REROUTE_COOLDOWN_MS = 5500;
+    const REROUTE_COOLDOWN_MS = 2500;
     const COMPLETED_SECTION_COOLDOWN_MS = 10 * 60 * 1000;
     const ONLINE_TTL_MS = 75000;
     const SESSION_ID = 'u_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
@@ -1094,6 +1094,126 @@
     let stepMinDist = Infinity;
     let lastRerouteTime = 0;
     let isRerouting = false;
+    let routeMaxspeed = null, routeFullCoords = null, limitSegHint = 0, limitFullScanT = 0;
+    let lastGpsAccuracy = 30, offRouteCount = 0, lastRerouteSpeakT = 0;
+    let roundaboutState = null;
+    let announceStage = { idx: -1, stage: 0 };
+    let roadLimitCache = { lat: 0, lng: 0, val: null, t: 0 }, roadLimitBusy = false, roadLimitTryT = 0;
+    let lastSignLimit = null;
+    const ORD_BG = ['първия', 'втория', 'третия', 'четвъртия', 'петия', 'шестия', 'седмия', 'осмия', 'деветия', 'десетия'];
+
+    async function fetchOsrmJson(base) {
+      try {
+        const res = await fetch(base + '&annotations=maxspeed,distance', { signal: createTimeoutSignal(12000) });
+        const data = await res.json();
+        if (data && data.code === 'Ok') return data;
+      } catch (e) {}
+      const res2 = await fetch(base, { signal: createTimeoutSignal(12000) });
+      return await res2.json();
+    }
+
+    function parseRouteMaxspeed(route) {
+      try {
+        const coords = route.geometry && route.geometry.coordinates;
+        if (!coords || !route.legs || route.legs.length !== 1) return null;
+        const ms = route.legs[0].annotation && route.legs[0].annotation.maxspeed;
+        if (!Array.isArray(ms) || ms.length !== coords.length - 1) return null;
+        return ms.map(m => (m && typeof m.speed === 'number' && m.speed > 0)
+          ? Math.round(m.unit === 'mph' ? m.speed * 1.609 : m.speed) : null);
+      } catch (e) { return null; }
+    }
+
+    function routeBearingAhead(poly, segIdx) {
+      const i = Math.max(0, Math.min(segIdx, poly.length - 2));
+      let j = i + 1;
+      while (j < poly.length - 1 && getDistanceMeters(poly[i][1], poly[i][0], poly[j][1], poly[j][0]) < 12) j++;
+      return calculateBearing(poly[i][1], poly[i][0], poly[j][1], poly[j][0]);
+    }
+
+    function limitFromRouteAnnotation(lat, lng) {
+      if (!routeMaxspeed || !routeFullCoords) return null;
+      const coords = routeFullCoords;
+      const lo = Math.max(0, limitSegHint - 40), hi = Math.min(coords.length - 2, limitSegHint + 120);
+      let best = null;
+      for (let i = lo; i <= hi; i++) {
+        const pr = projectPointToSegment(lat, lng, coords[i][1], coords[i][0], coords[i + 1][1], coords[i + 1][0]);
+        if (!best || pr.distMeters < best.d) best = { d: pr.distMeters, i };
+      }
+      if ((!best || best.d > 60) && Date.now() - limitFullScanT > 3000) {
+        limitFullScanT = Date.now();
+        best = null;
+        for (let i = 0; i < coords.length - 1; i++) {
+          const pr = projectPointToSegment(lat, lng, coords[i][1], coords[i][0], coords[i + 1][1], coords[i + 1][0]);
+          if (!best || pr.distMeters < best.d) best = { d: pr.distMeters, i };
+        }
+      }
+      if (!best || best.d > 60) return null;
+      limitSegHint = best.i;
+      for (let k = 0; k <= 6; k++) {
+        const v = routeMaxspeed[best.i + k];
+        if (typeof v === 'number') return v;
+        const w = routeMaxspeed[best.i - k];
+        if (typeof w === 'number') return w;
+      }
+      return null;
+    }
+
+    function parseMaxspeedTag(v) {
+      if (!v) return null;
+      const t = String(v).trim();
+      if (/^\d{2,3}$/.test(t)) return parseInt(t, 10);
+      if (/urban$/i.test(t)) return 50;
+      if (/rural$/i.test(t)) return 90;
+      if (/motorway$/i.test(t)) return 140;
+      return null;
+    }
+
+    function limitFromOverpass(lat, lng) {
+      const now = Date.now();
+      const near = roadLimitCache.t && getDistanceMeters(lat, lng, roadLimitCache.lat, roadLimitCache.lng) < 180 && now - roadLimitCache.t < 120000;
+      if (!near && !roadLimitBusy && navigator.onLine && now - roadLimitTryT > 5000) {
+        roadLimitBusy = true;
+        roadLimitTryT = now;
+        const q = `[out:json][timeout:8];way(around:30,${lat.toFixed(6)},${lng.toFixed(6)})["highway"]["maxspeed"];out tags;`;
+        fetch('https://overpass-api.de/api/interpreter', {
+          method: 'POST',
+          body: 'data=' + encodeURIComponent(q),
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          signal: createTimeoutSignal(7000)
+        }).then(r => r.json()).then(d => {
+          let val = null;
+          for (const el of (d.elements || [])) {
+            const v = parseMaxspeedTag(el.tags && el.tags.maxspeed);
+            if (v) { val = v; break; }
+          }
+          roadLimitCache = { lat, lng, val, t: Date.now() };
+        }).catch(() => {}).finally(() => { roadLimitBusy = false; });
+      }
+      return near ? roadLimitCache.val : null;
+    }
+
+    function getCurrentRoadLimit(lat, lng) {
+      const a = limitFromRouteAnnotation(lat, lng);
+      if (a) return a;
+      return limitFromOverpass(lat, lng);
+    }
+
+    function spokenDistance(m) {
+      if (m >= 1000) return `${(m / 1000).toFixed(1).replace('.', ',')} километра`;
+      if (m >= 200) return `${Math.round(m / 50) * 50} метра`;
+      return `${Math.max(20, Math.round(m / 10) * 10)} метра`;
+    }
+
+    function spokenManeuver(st) {
+      const type = st.maneuver?.type || '';
+      const exitNum = st.maneuver?.exit;
+      if (type === 'roundabout' || type === 'rotary') {
+        return exitNum && ORD_BG[exitNum - 1]
+          ? `на кръговото вземете ${ORD_BG[exitNum - 1]} изход`
+          : 'влезте в кръговото';
+      }
+      return translateManeuver(st).toLowerCase();
+    }
     let lastAlertCamId = null;
     let avgSection = null;
     let lastAvgWarnTime = 0;
@@ -1538,7 +1658,7 @@
       const rank = { motorway: 0, trunk: 0, primary: 5, secondary: 10, tertiary: 15, minor: 25 };
       const bounds = map.getBounds();
       let changed = false;
-      let budget = 60;
+      let budget = 25;
 
       for (const cam of cameras) {
         if (budget <= 0) break;
@@ -1586,13 +1706,16 @@
       }
       if (changed) {
         try { localStorage.setItem(ROAD_SNAP_KEY, JSON.stringify(roadSnapMap)); } catch (e) {}
-        renderCameras(true);
+        renderCameras();
       }
     }
 
     function scheduleRoadSnap() {
       clearTimeout(roadSnapTimer);
-      roadSnapTimer = setTimeout(snapCamerasToRoads, 700);
+      roadSnapTimer = setTimeout(() => {
+        if (typeof requestIdleCallback === 'function') requestIdleCallback(snapCamerasToRoads, { timeout: 2000 });
+        else snapCamerasToRoads();
+      }, 900);
     }
 
     function getEffectiveCamCoords(cam) {
@@ -2354,7 +2477,7 @@
       if (type === 'arrive') return 'Приближаване към крайната точка';
       if (type === 'roundabout' || type === 'rotary') {
         return exitNum
-          ? `Кръгово, изход ${exitNum}${road}`
+          ? `Кръгово – ${ORD_BG[exitNum - 1] || exitNum + '-ти'} изход${road}`
           : `Влезте в кръговото${road}`;
       }
       if (type === 'exit roundabout' || type === 'exit rotary') {
@@ -2456,7 +2579,10 @@
         pitch: 58,
         bearing: 0,
         maxPitch: 75,
-        attributionControl: false
+        attributionControl: false,
+        pixelRatio: Math.min(window.devicePixelRatio || 1, (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 4) <= 3 ? 1.25 : 1.75),
+        fadeDuration: 0,
+        maxTileCacheSize: 60
       });
 
       map.on('dragstart', () => {
@@ -2466,6 +2592,7 @@
 
       map.on('click', handleMapTap);
       map.on('idle', scheduleRoadSnap);
+      map.on('moveend', scheduleCamRender);
 
       map.on('load', () => {
         if (!map.getSource('route-src')) {
@@ -2689,18 +2816,49 @@
       return box;
     }
 
+    const camMarkerMap = new Map();   // id -> { marker, key, popup }
+    const MAX_CAM_MARKERS = 200;
+    let camRenderTimer = null;
+
+    function scheduleCamRender() {
+      if (camRenderTimer) return;
+      camRenderTimer = setTimeout(() => { camRenderTimer = null; renderCameras(); }, 350);
+    }
+
     function renderCameras(force = false) {
       cameras = pruneExpiredSignals(cameras);
-      document.getElementById('camCount').textContent = `(${cameras.length})`;
+      const cc = document.getElementById('camCount');
+      if (cc) cc.textContent = `(${cameras.length})`;
+      if (!map) return;
 
-      const sig = getCamerasSignature(cameras);
-      if (!force && sig === lastRenderedSig) return;
-      lastRenderedSig = sig;
+      // само камерите в/около екрана (по-малко DOM = по-леко на слаби телефони)
+      const bnd = map.getBounds();
+      const padLat = (bnd.getNorth() - bnd.getSouth()) * 0.3;
+      const padLng = (bnd.getEast() - bnd.getWest()) * 0.3;
+      const s0 = bnd.getSouth() - padLat, n0 = bnd.getNorth() + padLat;
+      const w0 = bnd.getWest() - padLng, e0 = bnd.getEast() + padLng;
+      const ctr = map.getCenter();
 
-      camMarkers.forEach(m => m.remove());
-      camMarkers = [];
+      let vis = [];
+      for (const cam of cameras) {
+        if (cam.lat < s0 - 0.003 || cam.lat > n0 + 0.003 || cam.lng < w0 - 0.004 || cam.lng > e0 + 0.004) continue;
+        vis.push(cam);
+      }
+      if (vis.length > MAX_CAM_MARKERS) {
+        vis.forEach(c => { c._d = (c.lat - ctr.lat) * (c.lat - ctr.lat) + (c.lng - ctr.lng) * (c.lng - ctr.lng); });
+        vis.sort((x, y) => x._d - y._d);
+        vis = vis.slice(0, MAX_CAM_MARKERS);
+      }
 
-      cameras.forEach(cam => {
+      const keep = new Set();
+      for (const cam of vis) {
+        keep.add(cam.id);
+        const effPos = getEffectiveCamCoords(cam);
+        const key = `${effPos.lat}|${effPos.lng}|${cam.type}|${cam.limit}|${cam.votes}|${cam.desc || ''}`;
+        const ex = camMarkerMap.get(cam.id);
+        if (ex && ex.key === key && !force) continue;
+        if (ex) { ex.marker.remove(); camMarkerMap.delete(cam.id); }
+
         const el = document.createElement('div');
         const cls = cam.type === 'police' ? 'police'
           : (cam.type === 'hazard' ? 'hazard'
@@ -2709,9 +2867,12 @@
         el.className = cls ? `cam-marker ${cls}` : 'cam-marker';
         el.textContent = getMarkerLabel(cam);
 
-        const effPos = getEffectiveCamCoords(cam);
-        const popup = new maplibregl.Popup({ offset: 20, closeButton: true })
-          .setDOMContent(buildCameraPopupElement(cam));
+        const popup = new maplibregl.Popup({ offset: 20, closeButton: true });
+        const camId = cam.id;
+        popup.on('open', () => {
+          const cur = cameras.find(c => c.id === camId);
+          if (cur) popup.setDOMContent(buildCameraPopupElement(cur));
+        });
 
         const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
           .setLngLat([effPos.lng, effPos.lat])
@@ -2729,8 +2890,12 @@
           activeCamPopup = popup;
         });
 
-        camMarkers.push(marker);
-      });
+        camMarkerMap.set(cam.id, { marker, key });
+      }
+
+      for (const [id, ent] of camMarkerMap) {
+        if (!keep.has(id)) { ent.marker.remove(); camMarkerMap.delete(id); }
+      }
     }
 
     function closeAllPopups() {
@@ -2934,10 +3099,17 @@
       const targetDest = { ...activeDest };
       isRerouting = true;
       lastRerouteTime = now;
+      if (now - lastRerouteSpeakT > 12000) {
+        lastRerouteSpeakT = now;
+        speakBg('Преизчислявам маршрута.', true);
+      }
       try {
-        const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${lng},${lat};${targetDest.lng},${targetDest.lat}?overview=full&geometries=geojson&steps=true&alternatives=true`;
-        const res = await fetch(osrmUrl, { signal: createTimeoutSignal(10000) });
-        const data = await res.json();
+        const base = `https://router.project-osrm.org/route/v1/driving/${lng},${lat};${targetDest.lng},${targetDest.lat}?overview=full&geometries=geojson&steps=true&alternatives=true`;
+        let data = null;
+        if (currentSpeed >= 8) {
+          try { data = await fetchOsrmJson(base + `&bearings=${Math.round(currentHeading)},50;`); } catch (e) { data = null; }
+        }
+        if (!data || !data.routes || !data.routes.length) data = await fetchOsrmJson(base);
         if (data.routes && data.routes.length > 0 && activeDest && activeDest.lat === targetDest.lat && activeDest.lng === targetDest.lng) {
           lastAlertCamId = null;
           const rawRoutes = data.routes.slice(0, 3);
@@ -2948,7 +3120,8 @@
             shortLabel: i === 0 ? '⚡ Основен' : `🔀 Вариант ${i + 1}`,
             spokenLabel: 'преизчисления маршрут'
           }));
-          applySelectedRoute(0, true);
+          applySelectedRoute(0, false);
+          speakBg('Маршрутът е преизчислен.', true);
         }
       } catch (e) {}
       isRerouting = false;
@@ -2976,15 +3149,30 @@
       const roundedSpeed = Math.round(computedSpeed);
       const isActuallyMoving = !!simInterval || (roundedSpeed >= 8 && moved >= 3.5);
 
+      const routePoly = (Array.isArray(activeRouteCoords) && activeRouteCoords.length >= 2)
+        ? activeRouteCoords
+        : (availableRoutes?.[selectedRouteIdx]?.geometry?.coordinates || null);
+      const closestOnRoute = Array.isArray(routePoly) && routePoly.length >= 2
+        ? findClosestOnPolyline(lat, lng, routePoly)
+        : null;
+      const routeAligned = !!(closestOnRoute && closestOnRoute.distMeters < 35);
+      const routeBrng = routeAligned ? routeBearingAhead(routePoly, closestOnRoute.segIdx) : null;
+      const hasValidGpsHeading = (typeof gpsHeading === 'number' && !isNaN(gpsHeading) && gpsHeading >= 0 && gpsHeading <= 360);
+
       if (typeof forcedHeading === 'number' && !isNaN(forcedHeading)) {
         currentHeading = lerpAngle(currentHeading, forcedHeading, 0.35);
+      } else if (routeBrng !== null && !(isActuallyMoving && roundedSpeed >= 15 && hasValidGpsHeading && angleDiff(gpsHeading, routeBrng) > 100)) {
+        // стрелката веднага следва посоката на пътя по маршрута
+        currentHeading = lerpAngle(currentHeading, routeBrng, isActuallyMoving ? 0.6 : 0.85);
       } else if (isActuallyMoving) {
-        const hasValidGpsHeading = (typeof gpsHeading === 'number' && !isNaN(gpsHeading) && gpsHeading >= 0 && gpsHeading <= 360);
         const targetHeading = hasValidGpsHeading
           ? gpsHeading
           : (prevPos && moved >= 3.5 ? calculateBearing(prevPos.lat, prevPos.lng, lat, lng) : currentHeading);
-        currentHeading = lerpAngle(currentHeading, targetHeading, 0.25);
+        currentHeading = lerpAngle(currentHeading, targetHeading, 0.5);
       }
+
+      const dispLat = (routeAligned && closestOnRoute.distMeters < 20 && isActuallyMoving) ? closestOnRoute.lat : lat;
+      const dispLng = (routeAligned && closestOnRoute.distMeters < 20 && isActuallyMoving) ? closestOnRoute.lng : lng;
 
       prevPos = { lat, lng };
       prevPosTime = now;
@@ -2992,7 +3180,7 @@
       currentSpeed = roundedSpeed;
 
       if (carMarker) {
-        carMarker.setLngLat([lng, lat]);
+        carMarker.setLngLat([dispLng, dispLat]);
       }
 
       const arrowEl = document.getElementById('carArrowInner');
@@ -3002,7 +3190,7 @@
 
       if (map && followMode) {
         map.jumpTo({
-          center: [lng, lat],
+          center: [dispLng, dispLat],
           bearing: is3D ? currentHeading : 0,
           pitch: is3D ? 58 : 0
         });
@@ -3014,13 +3202,6 @@
 
       updateAvgTracker(lat, lng);
       pushMyLocationToRoom(false);
-
-      const routePoly = (Array.isArray(activeRouteCoords) && activeRouteCoords.length >= 2)
-        ? activeRouteCoords
-        : (availableRoutes?.[selectedRouteIdx]?.geometry?.coordinates || null);
-      const closestOnRoute = Array.isArray(routePoly) && routePoly.length >= 2
-        ? findClosestOnPolyline(lat, lng, routePoly)
-        : null;
 
       if (activeDest) {
         const remMeters = getDistanceMeters(lat, lng, activeDest.lat, activeDest.lng);
@@ -3044,8 +3225,14 @@
 
         trimRouteBehindPosition(lat, lng);
 
-        if (closestOnRoute && closestOnRoute.distMeters > REROUTE_DIST_THRESHOLD_M && (isActuallyMoving || currentSpeed >= 12)) {
-          recalculateActiveRoute(lat, lng);
+        const offThr = Math.max(35, Math.min(80, lastGpsAccuracy * 1.3));
+        if (closestOnRoute && closestOnRoute.distMeters > offThr && (isActuallyMoving || currentSpeed >= 8)) {
+          offRouteCount++;
+          if (offRouteCount >= 2 || closestOnRoute.distMeters > offThr * 2) {
+            recalculateActiveRoute(lat, lng);
+          }
+        } else if (closestOnRoute && closestOnRoute.distMeters < offThr * 0.6) {
+          offRouteCount = 0;
         }
 
         const distKmLabel = remRouteM >= 1000
@@ -3071,19 +3258,46 @@
               ? `След ${dRounded} м: ${maneuverText}`
               : `След ${(nextStepDist / 1000).toFixed(1)} км: ${maneuverText}`;
 
-            const triggerDist = currentSpeed >= 95 ? 550 : (currentSpeed >= 55 ? 360 : 220);
-            if (announcedStepIdx < nextIdx && nextStepDist <= triggerDist && nextStepDist > 18) {
+            if (announceStage.idx !== nextIdx) announceStage = { idx: nextIdx, stage: 0 };
+            const farD = currentSpeed >= 95 ? 1500 : (currentSpeed >= 55 ? 800 : 400);
+            const nearD = currentSpeed >= 95 ? 500 : (currentSpeed >= 55 ? 250 : 130);
+            const spoken = spokenManeuver(st);
+            if (announceStage.stage < 3 && nextStepDist <= 40) {
+              announceStage.stage = 3;
               announcedStepIdx = nextIdx;
-              const spokenDist = nextStepDist >= 1000
-                ? `${(nextStepDist / 1000).toFixed(1).replace('.', ',')} километра`
-                : `${Math.max(20, Math.round(nextStepDist / 20) * 20)} метра`;
-              speakBg(`След ${spokenDist}, ${maneuverText.toLowerCase()}.`, true, getClipForStep(st));
+              speakBg(`Сега, ${spoken}.`, true);
+            } else if (announceStage.stage < 2 && nextStepDist <= nearD && nextStepDist > 40) {
+              announceStage.stage = 2;
+              announcedStepIdx = nextIdx;
+              speakBg(`След ${spokenDistance(nextStepDist)}, ${spoken}.`, true);
+            } else if (announceStage.stage < 1 && nextStepDist <= farD && nextStepDist > nearD) {
+              announceStage.stage = 1;
+              announcedStepIdx = nextIdx;
+              speakBg(`След ${spokenDistance(nextStepDist)}, ${spoken}.`, true);
             }
 
             if (stepMinDist < 45 && nextStepDist > stepMinDist + 22 && nextStepDist > 30) {
               passedStepIdx = nextIdx;
               stepMinDist = Infinity;
+              const stt = st.maneuver?.type || '';
+              if ((stt === 'roundabout' || stt === 'rotary') && st.maneuver?.exit) {
+                const ints = Array.isArray(st.intersections) ? st.intersections : [];
+                const ip = ints[Math.min(st.maneuver.exit, ints.length - 1)];
+                if (ip && Array.isArray(ip.location)) {
+                  roundaboutState = { lng: ip.location[0], lat: ip.location[1], exit: st.maneuver.exit, t: Date.now() };
+                }
+              }
             }
+          }
+        }
+
+        if (roundaboutState) {
+          const dr = getDistanceMeters(lat, lng, roundaboutState.lat, roundaboutState.lng);
+          if (dr <= 75) {
+            speakBg(`Излезте от кръговото на този ${ORD_BG[roundaboutState.exit - 1] ? ORD_BG[roundaboutState.exit - 1].replace(/ия$/, 'и') : ''} изход.`.replace('  ', ' '), true);
+            roundaboutState = null;
+          } else if (Date.now() - roundaboutState.t > 90000) {
+            roundaboutState = null;
           }
         }
       }
@@ -3113,7 +3327,7 @@
 
       for (const cam of cameras) {
         const rawDist = getDistanceMeters(lat, lng, cam.lat, cam.lng);
-        if (rawDist > alertRange + 60) continue;
+        if (rawDist > alertRange + ROAD_SNAP_MAX_M + 20) continue;
 
         const eff = getEffectiveCamCoords(cam);
         const d = eff.snapped ? getDistanceMeters(lat, lng, eff.lat, eff.lng) : rawDist;
@@ -3189,6 +3403,7 @@
             : 'КАМЕРА ЗА СКОРОСТ';
           descEl.textContent = nearestCam.desc || 'Контрол на скоростта напред';
           updateHudLimitDisplay(nearestCam.limit, !!avgSection);
+          lastSignLimit = { v: nearestCam.limit, lat, lng };
 
           if (currentSpeed > nearestCam.limit + 7) {
             isOverspeed = true;
@@ -3209,7 +3424,18 @@
         banner.classList.remove('visible');
         banner.classList.remove('police-alert');
         banner.classList.remove('hazard-alert');
-        updateHudLimitDisplay(null, !!avgSection);
+        if (avgSection) {
+          updateHudLimitDisplay(null, true);
+        } else {
+          const rl = getCurrentRoadLimit(lat, lng);
+          if (rl) {
+            updateHudLimitDisplay(rl, false);
+          } else if (lastSignLimit && getDistanceMeters(lat, lng, lastSignLimit.lat, lastSignLimit.lng) < 1500) {
+            updateHudLimitDisplay(lastSignLimit.v, false);
+          } else {
+            updateHudLimitDisplay(null, false);
+          }
+        }
       }
 
       if (avgSection) {
@@ -3250,6 +3476,7 @@
       setGpsStatus('• GPS: търся...');
       gpsWatchId = navigator.geolocation.watchPosition(
         (pos) => {
+          if (typeof pos.coords.accuracy === 'number') lastGpsAccuracy = pos.coords.accuracy;
           if (typeof pos.coords.accuracy === 'number' && pos.coords.accuracy > 50) {
             gpsFixOk = false;
             setGpsStatus(`• GPS слаб ±${Math.round(pos.coords.accuracy)}м`);
@@ -3569,6 +3796,18 @@
       announcedStepIdx = -1;
       passedStepIdx = -1;
       stepMinDist = Infinity;
+      announceStage = { idx: -1, stage: 0 };
+      roundaboutState = null;
+      offRouteCount = 0;
+      routeMaxspeed = parseRouteMaxspeed(route);
+      routeFullCoords = routeMaxspeed ? (route.geometry.coordinates || []) : null;
+      limitSegHint = 0;
+      if (activeRouteCoords.length >= 2) {
+        currentHeading = routeBearingAhead(activeRouteCoords, 0);
+        const ae = document.getElementById('carArrowInner');
+        if (ae) ae.style.transform = is3D ? 'rotate(0deg)' : `rotate(${currentHeading.toFixed(1)}deg)`;
+        if (map && followMode && is3D) map.jumpTo({ bearing: currentHeading });
+      }
 
       const km = ((route.distance || 0) / 1000).toFixed(1);
       const dur = formatDurationMinutes(route.duration);
@@ -3606,8 +3845,7 @@
 
       try {
         const url = `https://router.project-osrm.org/route/v1/driving/${currentPos.lng},${currentPos.lat};${destLng},${destLat}?overview=full&geometries=geojson&steps=true&alternatives=true`;
-        const res = await fetch(url, { signal: createTimeoutSignal(10000) });
-        const data = await res.json();
+        const data = await fetchOsrmJson(url);
         if (!data.routes || data.routes.length === 0) {
           failNavigation('Не е намерен маршрут.');
           return;
