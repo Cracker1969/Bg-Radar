@@ -1168,26 +1168,49 @@
       return null;
     }
 
+    function limitFromOsmElements(els) {
+      let road = null, urban = false;
+      for (const el of els) {
+        if (el.type === 'area') { urban = true; continue; }
+        if (el.tags && el.tags.highway && !road) road = el.tags;
+      }
+      if (!road) return null;
+      const tagged = parseMaxspeedTag(road.maxspeed);
+      if (tagged) return { v: tagged, est: false };
+      const hw = road.highway;
+      if (/^(motorway|motorway_link)$/.test(hw)) return { v: 140, est: true };
+      if (/^living_street$/.test(hw)) return { v: 20, est: true };
+      if (urban || /^(residential|service|unclassified_urban)$/.test(hw)) return { v: 50, est: true };
+      if (/^trunk(_link)?$/.test(hw)) return { v: road.expressway === 'yes' ? 120 : 90, est: true };
+      if (/^(primary|secondary|tertiary|unclassified|primary_link|secondary_link|tertiary_link)$/.test(hw)) return { v: 90, est: true };
+      return null;
+    }
+
     function limitFromOverpass(lat, lng) {
       const now = Date.now();
-      const near = roadLimitCache.t && getDistanceMeters(lat, lng, roadLimitCache.lat, roadLimitCache.lng) < 180 && now - roadLimitCache.t < 120000;
-      if (!near && !roadLimitBusy && navigator.onLine && now - roadLimitTryT > 5000) {
+      const near = roadLimitCache.t && getDistanceMeters(lat, lng, roadLimitCache.lat, roadLimitCache.lng) < 120 && now - roadLimitCache.t < 120000;
+      if (!near && !roadLimitBusy && navigator.onLine && now - roadLimitTryT > 3500) {
         roadLimitBusy = true;
         roadLimitTryT = now;
-        const q = `[out:json][timeout:8];way(around:30,${lat.toFixed(6)},${lng.toFixed(6)})["highway"]["maxspeed"];out tags;`;
-        fetch('https://overpass-api.de/api/interpreter', {
-          method: 'POST',
-          body: 'data=' + encodeURIComponent(q),
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          signal: createTimeoutSignal(7000)
-        }).then(r => r.json()).then(d => {
-          let val = null;
-          for (const el of (d.elements || [])) {
-            const v = parseMaxspeedTag(el.tags && el.tags.maxspeed);
-            if (v) { val = v; break; }
+        const q = `[out:json][timeout:8];way(around:25,${lat.toFixed(6)},${lng.toFixed(6)})["highway"];out tags 4;is_in(${lat.toFixed(6)},${lng.toFixed(6)});area._["landuse"~"residential|commercial|retail|industrial"];out tags 1;`;
+        const endpoints = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+        (async () => {
+          for (const ep of endpoints) {
+            try {
+              const r = await fetch(ep, {
+                method: 'POST',
+                body: 'data=' + encodeURIComponent(q),
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                signal: createTimeoutSignal(6000)
+              });
+              if (!r.ok) continue;
+              const d = await r.json();
+              const res = limitFromOsmElements(d.elements || []);
+              roadLimitCache = { lat, lng, val: res ? res.v : null, est: res ? res.est : false, t: Date.now() };
+              return;
+            } catch (e) {}
           }
-          roadLimitCache = { lat, lng, val, t: Date.now() };
-        }).catch(() => {}).finally(() => { roadLimitBusy = false; });
+        })().finally(() => { roadLimitBusy = false; });
       }
       return near ? roadLimitCache.val : null;
     }
@@ -1780,7 +1803,7 @@
       return rs || { lat: cam.lat, lng: cam.lng, snapped: false };
     }
 
-    function updateHudLimitDisplay(limitKmh, keepPersistentZone = false) {
+    function updateHudLimitDisplay(limitKmh, keepPersistentZone = false, estimated = false) {
       const signEl = document.getElementById('hudLimitSign');
       const valEl = document.getElementById('hudLimitVal');
       if (!signEl || !valEl) return;
@@ -1788,11 +1811,15 @@
       if (typeof limitKmh === 'number' && limitKmh > 0) {
         currentRoadLimit = limitKmh;
         valEl.textContent = limitKmh;
-        signEl.style.opacity = '1';
+        signEl.style.opacity = estimated ? '0.8' : '1';
+        const sub = signEl.querySelector('.hud-limit-sub');
+        if (sub) sub.textContent = estimated ? '~ЛИМИТ' : 'ЛИМИТ';
       } else if (!keepPersistentZone) {
         currentRoadLimit = null;
         valEl.textContent = '--';
         signEl.style.opacity = '0.85';
+        const sub2 = signEl.querySelector('.hud-limit-sub');
+        if (sub2) sub2.textContent = 'ЛИМИТ';
       }
     }
 
@@ -2384,8 +2411,12 @@
       return bgVoices[0] || pool[0];
     }
 
-    function speakWithTts(text) {
-      if (!('speechSynthesis' in window) || !text) return;
+    let speechQueue = [];
+    let speechBusy = false;
+    let speechCurrent = null;
+
+    function ttsSpeak(text, onDone) {
+      if (!('speechSynthesis' in window) || !text) { onDone(); return; }
       try {
         unlockAudio();
         window.speechSynthesis.cancel();
@@ -2393,47 +2424,78 @@
         utter.lang = 'bg-BG';
         const chosenVoice = pickBgVoice(voiceGender);
         if (chosenVoice) utter.voice = chosenVoice;
-
-        if (voiceGender === 'male') {
-          utter.rate = 0.98;
-          utter.pitch = 0.84;
-        } else {
-          utter.rate = 1.0;
-          utter.pitch = 1.14;
-        }
-
+        if (voiceGender === 'male') { utter.rate = 0.98; utter.pitch = 0.84; }
+        else { utter.rate = 1.0; utter.pitch = 1.14; }
+        utter.onend = () => onDone();
+        utter.onerror = () => onDone();
         window.speechSynthesis.speak(utter);
-      } catch (e) {}
+      } catch (e) { onDone(); }
     }
 
-    function tryPlayAudioClip(clipKey, fallbackText) {
-      const fileName = AUDIO_CLIPS[clipKey];
-      if (!fileName) {
-        speakWithTts(fallbackText);
-        return;
-      }
+    // за проба на гласа – прекъсва всичко и говори веднага
+    function speakWithTts(text) {
+      speechQueue = [];
+      interruptSpeech();
+      speechBusy = true;
+      ttsSpeak(text, () => { speechBusy = false; setTimeout(pumpSpeech, 100); });
+    }
 
+    function interruptSpeech() {
+      try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
+      try { if (currentAudioObj) { currentAudioObj.pause(); currentAudioObj.currentTime = 0; } } catch (e) {}
+      if (speechCurrent) { const d = speechCurrent.done; speechCurrent = null; d(); }
+    }
+
+    function playSpeechItem(it, done) {
+      const fileName = it.clipKey ? AUDIO_CLIPS[it.clipKey] : null;
+      if (!fileName) { ttsSpeak(it.text, done); return; }
       const folder = voiceGender === 'male' ? 'male' : 'female';
-      const srcUrl = `./audio/${folder}/${fileName}`;
-
       try {
         unlockAudio();
-        if (currentAudioObj) {
-          currentAudioObj.pause();
-          currentAudioObj.currentTime = 0;
-        }
-        if ('speechSynthesis' in window) {
-          window.speechSynthesis.cancel();
-        }
-
-        const audio = new Audio(srcUrl);
+        const audio = new Audio(`./audio/${folder}/${fileName}`);
         currentAudioObj = audio;
-        audio.play().catch(() => {
-          speakWithTts(fallbackText);
-        });
-      } catch (e) {
-        speakWithTts(fallbackText);
-      }
+        audio.onended = () => done();
+        audio.onerror = () => ttsSpeak(it.text, done);
+        audio.play().catch(() => ttsSpeak(it.text, done));
+      } catch (e) { ttsSpeak(it.text, done); }
+    }
+
+    function pumpSpeech() {
+      if (speechBusy || !speechQueue.length) return;
+      speechQueue.sort((x, y) => (y.prio - x.prio) || (x.t - y.t));
+      const it = speechQueue.shift();
+      if (Date.now() - it.t > (it.prio >= 2 ? 10000 : 5000)) { pumpSpeech(); return; }   // остаряло съобщение
+      speechBusy = true;
+      let finished = false;
+      const words = String(it.text).split(/\s+/).length;
+      let tm = null;
+      const done = () => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(tm);
+        speechBusy = false;
+        if (speechCurrent && speechCurrent.item === it) speechCurrent = null;
+        setTimeout(pumpSpeech, 150);
+      };
+      speechCurrent = { item: it, done };
+      tm = setTimeout(done, 3500 + words * 650);   // предпазител, ако onend не дойде
+      playSpeechItem(it, done);
+    }
+
+    function speakBg(text, force = false, clipKey = null) {
+      if (!soundEnabled || !text) return;
+      const now = Date.now();
+      if (!force && text === lastSpokenKey && (now - lastSpokenTime) < 9000) return;
+      lastSpokenKey = text;
+      lastSpokenTime = now;
+
+      const prio = /^(Сега|Внимание|Преизчислявам|Пристигнахте)/.test(text) || clipKey === 'police' ? 2 : 1;
+      speechQueue = speechQueue.filter(q => q.text !== text);
+      speechQueue.push({ text, clipKey: clipKey || null, prio, t: now });
+      if (speechQueue.length > 4) speechQueue = speechQueue.sort((x, y) => (y.prio - x.prio) || (y.t - x.t)).slice(0, 4);
+      // спешно съобщение прекъсва само информативно
+      if (speechBusy && prio >= 2 && speechCurrent && speechCurrent.item.prio < 2) interruptSpeech();
+      pumpSpeech();
     }
 
     function testVoice() {
@@ -2444,20 +2506,6 @@
       unlockAudio();
       const who = voiceGender === 'male' ? 'мъжкия глас' : 'женския глас';
       speakWithTts(`Проба на ${who}. Внимание, камера за скорост, ограничение 90 километра в час, след 400 метра.`);
-    }
-
-    function speakBg(text, force = false, clipKey = null) {
-      if (!soundEnabled || !text) return;
-      const now = Date.now();
-      if (!force && text === lastSpokenKey && (now - lastSpokenTime) < 9000) return;
-      lastSpokenKey = text;
-      lastSpokenTime = now;
-
-      if (clipKey) {
-        tryPlayAudioClip(clipKey, text);
-      } else {
-        speakWithTts(text);
-      }
     }
 
     function getClipForStep(step) {
@@ -3476,9 +3524,10 @@
         if (avgSection) {
           updateHudLimitDisplay(null, true);
         } else {
-          const rl = getCurrentRoadLimit(lat, lng);
+          const annot = limitFromRouteAnnotation(lat, lng);
+          const rl = annot || limitFromOverpass(lat, lng);
           if (rl) {
-            updateHudLimitDisplay(rl, false);
+            updateHudLimitDisplay(rl, false, !annot && roadLimitCache.est);
           } else if (lastSignLimit && getDistanceMeters(lat, lng, lastSignLimit.lat, lastSignLimit.lng) < 1500) {
             updateHudLimitDisplay(lastSignLimit.v, false);
           } else {
