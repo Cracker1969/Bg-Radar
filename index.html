@@ -3697,53 +3697,188 @@
         .trim();
     }
 
+    const TRANSL_CYR2LAT = { 'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','ж':'zh','з':'z','и':'i','й':'y','к':'k','л':'l','м':'m','н':'n','о':'o','п':'p','р':'r','с':'s','т':'t','у':'u','ф':'f','х':'h','ц':'ts','ч':'ch','ш':'sh','щ':'sht','ъ':'a','ь':'y','ю':'yu','я':'ya' };
+    function cyrToLat(t) {
+      return String(t).toLowerCase().replace(/[а-я]/g, ch => TRANSL_CYR2LAT[ch] ?? ch);
+    }
+    function latToCyr(t) {
+      let x = String(t).toLowerCase();
+      const multi = [['sht','щ'],['sh','ш'],['ch','ч'],['zh','ж'],['ts','ц'],['yu','ю'],['ya','я'],['ia','я'],['iu','ю'],['ye','е']];
+      multi.forEach(([l, c]) => { x = x.split(l).join(c); });
+      const single = { a:'а',b:'б',v:'в',g:'г',d:'д',e:'е',z:'з',i:'и',y:'й',j:'й',k:'к',l:'л',m:'м',n:'н',o:'о',p:'п',r:'р',s:'с',t:'т',u:'у',f:'ф',h:'х',c:'ц',w:'в',x:'кс',q:'к' };
+      return x.replace(/[a-z]/g, ch => single[ch] ?? ch);
+    }
+    function titleCase(t) {
+      return String(t).replace(/(^|[\s-])([а-яa-z])/gi, (m, p, c) => p + c.toUpperCase());
+    }
+
+    function buildAddressVariants(rawQ) {
+      const norm = normalizeBgAddressQuery(rawQ).replace(/[,;]+/g, ' ').replace(/\s+/g, ' ').trim();
+      const typeRe = /^(улица|ул|булевард|бул|площад|пл|квартал|кв|жилищен|комплекс|ж\.?к\.?|street|st|str|boulevard|blvd|bul|ulitsa|ul|ulica|kv|zhk)\.?$/i;
+      const tokens = norm.split(' ').filter(w => w && !typeRe.test(w));
+      const out = [];
+      const add = (txt, approx) => {
+        const t = String(txt || '').replace(/\s+/g, ' ').replace(/^[,\s]+|[,\s]+$/g, '');
+        if (!t || t.length < 2) return;
+        if (!out.some(o => o.q.toLowerCase() === t.toLowerCase())) out.push({ q: t, approx: !!approx });
+      };
+      add(norm, false);
+      add(tokens.join(' '), false);
+
+      const numIdx = tokens.findIndex((w, i) => i > 0 && /^\d+[а-яa-z]?$/i.test(w));
+      if (numIdx > 0) {
+        const street = tokens.slice(0, numIdx).join(' ');
+        const num = tokens[numIdx];
+        const area = tokens.slice(numIdx + 1).join(' ');
+        add(`${street} ${num}`, false);
+        if (area) {
+          add(`${street} ${num} ${area}`, false);
+          add(`${street} ${area}`, true);
+        }
+        add(street, true);
+      }
+      for (let n = tokens.length - 1; n >= Math.min(2, tokens.length); n--) {
+        const part = tokens.slice(0, n).join(' ');
+        if (part.length >= 4) add(part, true);
+      }
+      // скрипт: кирилица <-> латиница
+      const base = out.slice(0, 5);
+      base.forEach(v => {
+        const hasCyr = /[а-я]/i.test(v.q);
+        const hasLat = /[a-z]/i.test(v.q);
+        if (hasLat && !hasCyr) add(titleCase(latToCyr(v.q)), v.approx);
+        else if (hasCyr && !hasLat) add(cyrToLat(v.q), v.approx);
+      });
+      return out.slice(0, 12);
+    }
+
+    async function geoFetchJson(url, ms) {
+      const opts = { headers: { 'Accept': 'application/json' } };
+      const sig = createTimeoutSignal(ms);
+      if (sig) opts.signal = sig;
+      const res = await fetch(url, opts);
+      if (!res.ok) throw new Error('http ' + res.status);
+      return await res.json();
+    }
+
+    async function geoNominatim(q) {
+      const bias = `&viewbox=${(currentPos.lng - 1.2).toFixed(3)},${(currentPos.lat + 0.9).toFixed(3)},${(currentPos.lng + 1.2).toFixed(3)},${(currentPos.lat - 0.9).toFixed(3)}`;
+      const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=bg&accept-language=bg&limit=6${bias}&q=${encodeURIComponent(q)}`;
+      const arr = await geoFetchJson(url, 9000);
+      return (Array.isArray(arr) ? arr : []).map(p => ({
+        lat: parseFloat(p.lat), lon: parseFloat(p.lon),
+        label: String(p.display_name || '').split(',').slice(0, 3).join(',').trim()
+      }));
+    }
+
+    async function geoPhoton(q) {
+      const url = `https://photon.komoot.io/api/?limit=6&lat=${currentPos.lat.toFixed(4)}&lon=${currentPos.lng.toFixed(4)}&bbox=22.3,41.2,28.7,44.3&q=${encodeURIComponent(q)}`;
+      const data = await geoFetchJson(url, 9000);
+      return ((data && data.features) || []).filter(f => !f.properties || !f.properties.countrycode || f.properties.countrycode === 'BG').map(f => {
+        const pr = f.properties || {};
+        const street = pr.street ? `${pr.street}${pr.housenumber ? ' ' + pr.housenumber : ''}` : (pr.name || '');
+        const label = [street || pr.name, pr.district || pr.locality, pr.city || pr.county || pr.state].filter(Boolean).join(', ');
+        const c = f.geometry && f.geometry.coordinates;
+        return { lat: c ? c[1] : NaN, lon: c ? c[0] : NaN, label: label || pr.name || 'Място' };
+      });
+    }
+
+    function mergeGeoResults(lists) {
+      const seen = new Set();
+      const res = [];
+      for (const l of lists) {
+        for (const p of l) {
+          if (!Number.isFinite(p.lat) || !Number.isFinite(p.lon)) continue;
+          if (p.lat < 41 || p.lat > 44.5 || p.lon < 22 || p.lon > 29) continue;
+          const k = p.lat.toFixed(4) + '|' + p.lon.toFixed(4);
+          if (seen.has(k)) continue;
+          seen.add(k);
+          res.push(p);
+        }
+      }
+      return res;
+    }
+
+    function renderGeoResults(resultsEl, places, note) {
+      resultsEl.innerHTML = '';
+      if (note) {
+        const n = document.createElement('div');
+        n.className = 'nav-result-item';
+        n.style.color = '#fbbf24';
+        n.textContent = note;
+        resultsEl.appendChild(n);
+      }
+      places.slice(0, 8).forEach(p => {
+        const item = document.createElement('div');
+        item.className = 'nav-result-item';
+        const distKm = (getDistanceMeters(currentPos.lat, currentPos.lng, p.lat, p.lon) / 1000).toFixed(1);
+        const strongEl = document.createElement('strong');
+        strongEl.textContent = p.label;
+        const distSpan = document.createElement('span');
+        distSpan.style.color = '#38bdf8';
+        distSpan.style.fontSize = '11px';
+        distSpan.textContent = ` (~${distKm} км)`;
+        item.append(strongEl, distSpan);
+        item.addEventListener('click', () => startNavigation(p.lat, p.lon, p.label));
+        resultsEl.appendChild(item);
+      });
+    }
+
+    let searchSeq = 0;
     async function searchDestination() {
       const rawQ = document.getElementById('navInput').value.trim();
       if (!rawQ) return;
-      const q = normalizeBgAddressQuery(rawQ);
+      const mySeq = ++searchSeq;
       const resultsEl = document.getElementById('navResults');
       resultsEl.innerHTML = '<div class="nav-result-item">Търсене...</div>';
 
+      // координати, въведени директно
+      const cm = rawQ.match(/^\s*(-?\d{1,2}\.\d+)\s*[,; ]\s*(-?\d{1,3}\.\d+)\s*$/);
+      if (cm) {
+        const la = parseFloat(cm[1]), lo = parseFloat(cm[2]);
+        renderGeoResults(resultsEl, [{ lat: la, lon: lo, label: `Точка (${la.toFixed(5)}, ${lo.toFixed(5)})` }]);
+        return;
+      }
+
+      const variants = buildAddressVariants(rawQ);
+      let anyNetworkOk = false;
+      const tryVariant = async (v) => {
+        const r = await Promise.allSettled([geoNominatim(v.q), geoPhoton(v.q)]);
+        const lists = [];
+        r.forEach(x => { if (x.status === 'fulfilled') { anyNetworkOk = true; lists.push(x.value); } });
+        return mergeGeoResults(lists);
+      };
+
       try {
-        const bias = `&viewbox=${(currentPos.lng - 0.8).toFixed(3)},${(currentPos.lat + 0.6).toFixed(3)},${(currentPos.lng + 0.8).toFixed(3)},${(currentPos.lat - 0.6).toFixed(3)}`;
-        const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=bg&accept-language=bg&limit=6${bias}&q=${encodeURIComponent(q)}`;
-        const fetchOpts = { headers: { 'Accept': 'application/json' } };
-        const timeoutSig = createTimeoutSignal(15000);
-        if (timeoutSig) fetchOpts.signal = timeoutSig;
-
-        const res = await fetch(url, fetchOpts);
-        const places = await res.json();
-
-        if (!Array.isArray(places) || places.length === 0) {
-          resultsEl.innerHTML = '<div class="nav-result-item">Няма намерени резултати. Опитай с град или улица.</div>';
+        // най-добрите варианти паралелно, после останалите един по един
+        const first = variants.slice(0, 2);
+        const firstRes = await Promise.all(first.map(tryVariant));
+        if (mySeq !== searchSeq) return;
+        let merged = mergeGeoResults(firstRes);
+        let note = '';
+        if (!merged.length) {
+          for (let i = 2; i < variants.length; i++) {
+            await new Promise(r => setTimeout(r, 250));
+            if (mySeq !== searchSeq) return;
+            const found = await tryVariant(variants[i]);
+            if (found.length) {
+              merged = found;
+              if (variants[i].approx) note = `Точният номер/адрес не е намерен – показвам „${variants[i].q}“.`;
+              break;
+            }
+          }
+        }
+        if (mySeq !== searchSeq) return;
+        if (!merged.length) {
+          resultsEl.innerHTML = anyNetworkOk
+            ? '<div class="nav-result-item">Не намерих адреса. Опитай само улица и град, или цъкни на картата.</div>'
+            : '<div class="nav-result-item">Няма връзка с търсачката. Провери интернета.</div>';
           return;
         }
-
-        resultsEl.innerHTML = '';
-        places.forEach(p => {
-          const latNum = parseFloat(p.lat);
-          const lonNum = parseFloat(p.lon);
-          if (!Number.isFinite(latNum) || !Number.isFinite(lonNum)) return;
-
-          const item = document.createElement('div');
-          item.className = 'nav-result-item';
-          const shortName = String(p.display_name || '').split(',').slice(0, 3).join(',');
-          const distKm = (getDistanceMeters(currentPos.lat, currentPos.lng, latNum, lonNum) / 1000).toFixed(1);
-
-          const strongEl = document.createElement('strong');
-          strongEl.textContent = shortName;
-
-          const distSpan = document.createElement('span');
-          distSpan.style.color = '#38bdf8';
-          distSpan.style.fontSize = '11px';
-          distSpan.textContent = ` (~${distKm} км)`;
-
-          item.append(strongEl, distSpan);
-          item.addEventListener('click', () => startNavigation(latNum, lonNum, shortName));
-          resultsEl.appendChild(item);
-        });
+        merged.sort((x, y) => getDistanceMeters(currentPos.lat, currentPos.lng, x.lat, x.lon) - getDistanceMeters(currentPos.lat, currentPos.lng, y.lat, y.lon));
+        renderGeoResults(resultsEl, merged, note);
       } catch (e) {
-        resultsEl.innerHTML = '<div class="nav-result-item">Грешка при търсене или изтече времето. Провери интернета.</div>';
+        resultsEl.innerHTML = '<div class="nav-result-item">Грешка при търсене. Провери интернета.</div>';
       }
     }
 
