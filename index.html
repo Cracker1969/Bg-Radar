@@ -1662,7 +1662,7 @@
 
       for (const cam of cameras) {
         if (budget <= 0) break;
-        if (!canRoadSnap(cam) || roadSnapTried.has(cam.id)) continue;
+        if (!canRoadSnap(cam) || roadSnapTried.has(cam.id + '@' + Math.round(map.getZoom()))) continue;
         if (getRoadSnapped(cam)) continue;
         if (!bounds.contains([cam.lng, cam.lat])) continue;
         budget--;
@@ -1675,7 +1675,7 @@
           feats = map.queryRenderedFeatures([[p.x - rPx, p.y - rPx], [p.x + rPx, p.y + rPx]], { layers: layerIds });
         } catch (e) { continue; }
         if (!feats || !feats.length) { continue; }
-        roadSnapTried.add(cam.id);
+        roadSnapTried.add(cam.id + '@' + Math.round(map.getZoom()));
 
         let best = null;
         for (const f of feats) {
@@ -2819,10 +2819,20 @@
     const camMarkerMap = new Map();   // id -> { marker, key, popup }
     const MAX_CAM_MARKERS = 200;
     let camRenderTimer = null;
+    let lastSnapRunT = 0;
 
     function scheduleCamRender() {
       if (camRenderTimer) return;
-      camRenderTimer = setTimeout(() => { camRenderTimer = null; renderCameras(); }, 350);
+      camRenderTimer = setTimeout(() => {
+        camRenderTimer = null;
+        renderCameras();
+        // при движение картата никога не е "idle" -> залепването към пътя се пуска и тук
+        if (Date.now() - lastSnapRunT > 1500) {
+          lastSnapRunT = Date.now();
+          if (typeof requestIdleCallback === 'function') requestIdleCallback(snapCamerasToRoads, { timeout: 1500 });
+          else snapCamerasToRoads();
+        }
+      }, 350);
     }
 
     function renderCameras(force = false) {
@@ -3929,7 +3939,7 @@
         });
       }
       announcedStepIdx = -1;
-      passedStepIdx = -1;
+      passedStepIdx = (routeSteps[0] && routeSteps[0].maneuver && routeSteps[0].maneuver.type === 'depart') ? 0 : -1;
       stepMinDist = Infinity;
       announceStage = { idx: -1, stage: 0 };
       roundaboutState = null;
@@ -3948,7 +3958,8 @@
       const dur = formatDurationMinutes(route.duration);
       document.getElementById('routeStats').textContent = `${km} км • ${dur}`;
 
-      const firstAction = routeSteps[0] ? translateManeuver(routeSteps[0]) : 'Следвайте маршрута';
+      const firstStep = routeSteps[passedStepIdx + 1] || routeSteps[0];
+      const firstAction = firstStep ? translateManeuver(firstStep) : 'Следвайте маршрута';
       document.getElementById('routeManeuver').textContent = `${route.label || ''} • ${firstAction}`.trim();
       renderAlternativeButtons();
 
