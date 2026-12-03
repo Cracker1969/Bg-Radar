@@ -243,6 +243,20 @@
 
     .right-actions { pointer-events: auto; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
     .mini-row { display: flex; gap: 5px; flex-wrap: wrap; justify-content: flex-end; }
+    .fab-panel {
+      display: none; flex-direction: column; gap: 6px; align-items: flex-end;
+      background: rgba(15, 23, 42, 0.88); border: 1px solid #475569; border-radius: 16px;
+      padding: 8px; max-height: 58vh; overflow-y: auto; max-width: calc(100vw - 24px);
+      backdrop-filter: blur(6px);
+    }
+    .fab-panel.open { display: flex; }
+    .add-row { display: flex; gap: 8px; align-items: center; }
+    .fab-toggle {
+      width: 44px; height: 44px; border-radius: 50%; border: 1px solid #64748b; cursor: pointer;
+      background: rgba(15, 23, 42, 0.92); color: #f8fafc; font-size: 20px; line-height: 1;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.45);
+    }
+    .fab-toggle.open { background: #0369a1; border-color: #7dd3fc; }
     .btn-small-pill {
       background: rgba(15, 23, 42, 0.92); color: #f8fafc; border: 1px solid #475569;
       padding: 6px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; cursor: pointer;
@@ -450,11 +464,6 @@
       <span id="gpsStatus" style="font-size:10px; color:#fbbf24;"></span>
       <button type="button" class="btn-osm-refresh" onclick="forceRefreshOsmCameras()" title="Обнови OSM камерите">🔄 OSM</button>
     </div>
-    <div style="display:flex; gap:5px;">
-      <button id="btnNav" class="btn btn-nav" onclick="toggleNavPanel()">🧭 Накъде?</button>
-      <button id="btnGps" class="btn btn-gps" onclick="toggleGps()">📍 GPS</button>
-      <button id="btnSim" class="btn btn-sim" onclick="toggleSim()">🚗 Тест</button>
-    </div>
   </div>
 
   <img src="./logo-watermark.png" alt="M&S BIOCLIMATIC PERGOLAS" class="brand-watermark" onerror="this.style.display='none'" />
@@ -523,6 +532,12 @@
       </div>
     </div>
     <div class="right-actions">
+      <div id="fabPanel" class="fab-panel">
+      <div class="mini-row">
+        <button id="btnNav" class="btn btn-nav" data-close="1" onclick="toggleNavPanel()">🧭 Накъде?</button>
+        <button id="btnGps" class="btn btn-gps" onclick="toggleGps()">📍 GPS</button>
+        <button id="btnSim" class="btn btn-sim" onclick="toggleSim()">🚗 Тест</button>
+      </div>
       <div class="quick-report-row">
         <button class="btn-quick police" onclick="quickReportSignal('police', 'Полицейски патрул')">🚓 Полиция</button>
         <button class="btn-quick hazard" onclick="quickReportSignal('hazard', 'Опасност / Ремонт на пътя')">🚧 Опасност</button>
@@ -539,11 +554,15 @@
         <button id="btnVoiceGender" class="btn-small-pill" onclick="toggleVoiceGender()">👩 Глас: Жена</button>
         <button id="btnVoiceTest" class="btn-small-pill" onclick="testVoice()">▶ Проба</button>
         <button id="btnSound" class="btn-small-pill" onclick="toggleSound()">🔊 Звук: ВКЛ</button>
-        <button class="btn-small-pill" onclick="openSectionsBuilder()">📏 Отсечки</button>
-        <button id="btnOfflineMap" class="btn-small-pill" onclick="downloadOfflineMap()">⬇️ Офлайн карта</button>
-        <button id="btnUpdateCams" class="btn-small-pill" onclick="updateNewCameras()">🆕 Нови камери</button>
+        <button class="btn-small-pill" data-close="1" onclick="openSectionsBuilder()">📏 Отсечки</button>
+        <button id="btnOfflineMap" class="btn-small-pill" data-close="1" onclick="downloadOfflineMap()">⬇️ Офлайн карта</button>
+        <button id="btnUpdateCams" class="btn-small-pill" data-close="1" onclick="updateNewCameras()">🆕 Нови камери</button>
       </div>
-      <button class="btn-add" onclick="openAddModal()">+ Добави сигнал</button>
+      </div>
+      <div class="add-row">
+        <button id="fabToggle" class="fab-toggle" onclick="toggleFabPanel(event)" aria-label="Меню">☰</button>
+        <button class="btn-add" onclick="openAddModal()">+ Добави сигнал</button>
+      </div>
     </div>
   </div>
 
@@ -636,6 +655,31 @@
         navigator.serviceWorker.register('./sw.js').catch(() => {});
       });
     }
+
+    function toggleFabPanel(ev) {
+      if (ev) ev.stopPropagation();
+      const p = document.getElementById('fabPanel');
+      const t = document.getElementById('fabToggle');
+      const open = !p.classList.contains('open');
+      p.classList.toggle('open', open);
+      t.classList.toggle('open', open);
+      t.textContent = open ? '✕' : '☰';
+    }
+    function closeFabPanel() {
+      const p = document.getElementById('fabPanel');
+      if (!p || !p.classList.contains('open')) return;
+      p.classList.remove('open');
+      const t = document.getElementById('fabToggle');
+      t.classList.remove('open');
+      t.textContent = '☰';
+    }
+    document.addEventListener('click', e => {
+      const p = document.getElementById('fabPanel');
+      if (!p || !p.classList.contains('open')) return;
+      if (e.target.closest('#fabToggle')) return;
+      if (e.target.closest('[data-close]')) { closeFabPanel(); return; }
+      if (!e.target.closest('#fabPanel')) closeFabPanel();
+    });
 
     function updateOfflineBanner() {
       const b = document.getElementById('offBanner');
