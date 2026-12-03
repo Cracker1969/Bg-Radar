@@ -1648,7 +1648,7 @@
     }
 
     function snapCamerasToRoads() {
-      if (!map || !map.isStyleLoaded() || map.getZoom() < 12.5) return;
+      if (!map || map.getZoom() < 12.5) return;
       const style = map.getStyle();
       const layers = (style && style.layers || []).filter(l =>
         l.type === 'line' && l['source-layer'] === 'transportation' && !/rail|path|ferry|aerial|pier|casing|bridge_|tunnel_/i.test(l.id));
@@ -1708,6 +1708,43 @@
         try { localStorage.setItem(ROAD_SNAP_KEY, JSON.stringify(roadSnapMap)); } catch (e) {}
         renderCameras();
       }
+    }
+
+    // надеждно залепване през OSRM "nearest" (не зависи от плочките на картата)
+    const osrmSnapTried = new Set();
+    let osrmSnapRunning = false;
+    async function runOsrmSnapQueue() {
+      if (osrmSnapRunning || !navigator.onLine) return;
+      osrmSnapRunning = true;
+      try {
+        for (let guard = 0; guard < 40; guard++) {
+          const here = currentPos;
+          let cand = null, candD = Infinity;
+          for (const cam of cameras) {
+            if (!canRoadSnap(cam) || osrmSnapTried.has(cam.id) || getRoadSnapped(cam)) continue;
+            const d = getDistanceMeters(here.lat, here.lng, cam.lat, cam.lng);
+            if (d < 6000 && d < candD) { cand = cam; candD = d; }
+          }
+          if (!cand) break;
+          osrmSnapTried.add(cand.id);
+          try {
+            let url = `https://router.project-osrm.org/nearest/v1/driving/${cand.lng},${cand.lat}?number=1`;
+            if (typeof cand.bearing === 'number') url += `&bearings=${Math.round(cand.bearing)},60`;
+            const res = await fetch(url, { signal: createTimeoutSignal(6000) });
+            const data = await res.json();
+            const wp = data && data.waypoints && data.waypoints[0];
+            if (wp && Array.isArray(wp.location) && typeof wp.distance === 'number' && wp.distance <= ROAD_SNAP_MAX_M) {
+              roadSnapMap[cand.id] = { a: +wp.location[1].toFixed(6), b: +wp.location[0].toFixed(6), o1: cand.lat, o2: cand.lng };
+              try { localStorage.setItem(ROAD_SNAP_KEY, JSON.stringify(roadSnapMap)); } catch (e) {}
+              renderCameras();
+            }
+          } catch (e) {
+            osrmSnapTried.delete(cand.id);
+            break;
+          }
+          await new Promise(r => setTimeout(r, 700));
+        }
+      } finally { osrmSnapRunning = false; }
     }
 
     function scheduleRoadSnap() {
@@ -2635,6 +2672,7 @@
       loadAvgSpeedSections();
       loadBulgariaOsmCameras();
       loadExtraCameras();
+      setTimeout(runOsrmSnapQueue, 3000);
       syncLiveSignalsFromCloud();
       setInterval(syncLiveSignalsFromCloud, 15000);
       setInterval(() => applyThemeMode(false), 60000);
@@ -2827,6 +2865,7 @@
         camRenderTimer = null;
         renderCameras();
         // при движение картата никога не е "idle" -> залепването към пътя се пуска и тук
+        runOsrmSnapQueue();
         if (Date.now() - lastSnapRunT > 1500) {
           lastSnapRunT = Date.now();
           if (typeof requestIdleCallback === 'function') requestIdleCallback(snapCamerasToRoads, { timeout: 1500 });
