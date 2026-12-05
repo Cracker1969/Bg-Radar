@@ -642,6 +642,14 @@
       .limit-fix-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; padding: 8px 6px 16px; }
     .limit-fix-btn { height: 56px; border-radius: 14px; border: 2px solid #dc2626; background: #fff; color: #111; font-size: 20px; font-weight: 800; cursor: pointer; }
     .limit-fix-btn:last-child { border-color: #6b7280; font-size: 15px; }
+      .friend-strip {
+      position: fixed; left: 116px; right: 100px; bottom: calc(env(safe-area-inset-bottom, 0px) + 58px); height: 40px;
+      z-index: 54; display: flex; align-items: center; gap: 8px; padding: 0 10px; box-sizing: border-box;
+      background: rgba(15, 23, 42, 0.55); color: #fff; border-radius: 20px; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+      box-shadow: 0 2px 8px rgba(0,0,0,.25); cursor: pointer; overflow: hidden;
+    }
+    .friend-strip-arrow { font-size: 16px; display: inline-block; transition: transform .4s linear; flex-shrink: 0; }
+    .friend-strip-text { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   </style>
 </head>
 <body>
@@ -834,6 +842,11 @@
       <div class="near-stat"><b id="nearStatEvent">0</b><span>събития</span></div>
     </div>
     <div id="nearList" class="near-list"></div>
+  </div>
+
+  <div id="friendStrip" class="friend-strip" onclick="openFriendStripTarget()" style="display:none">
+    <span id="friendStripArrow" class="friend-strip-arrow">⬆</span>
+    <span id="friendStripText" class="friend-strip-text"></span>
   </div>
 
   <div id="homeSheet" class="home-sheet">
@@ -1982,6 +1995,43 @@
         .setDOMContent(container)
         .addTo(map);
     }
+
+    let friendStripSid = null;
+    function bearingDeg(lat1, lng1, lat2, lng2) {
+      const r = Math.PI / 180;
+      const dl = (lng2 - lng1) * r;
+      const y = Math.sin(dl) * Math.cos(lat2 * r);
+      const x = Math.cos(lat1 * r) * Math.sin(lat2 * r) - Math.sin(lat1 * r) * Math.cos(lat2 * r) * Math.cos(dl);
+      return (Math.atan2(y, x) / r + 360) % 360;
+    }
+    function updateFriendStrip() {
+      const strip = document.getElementById('friendStrip');
+      if (!strip) return;
+      const now = Date.now();
+      let best = null, count = 0;
+      if (shareLocEnabled) {
+        for (const [sid, info] of Object.entries(friendsCache)) {
+          if (sid === SESSION_ID || !info || typeof info !== 'object') continue;
+          if (now - (info.updatedAt || 0) > 180000) continue;
+          if (typeof info.lat !== 'number' || typeof info.lng !== 'number') continue;
+          count++;
+          const d = getDistanceMeters(currentPos.lat, currentPos.lng, info.lat, info.lng);
+          if (!best || d < best.d) best = { sid, info, d };
+        }
+      }
+      if (!best) { strip.style.display = 'none'; friendStripSid = null; return; }
+      friendStripSid = best.sid;
+      const nick = String(best.info.nick || 'Приятел').slice(0, 12);
+      const dTxt = best.d >= 1000 ? `${(best.d / 1000).toFixed(1)} км` : `${Math.round(best.d / 10) * 10} м`;
+      const rel = (bearingDeg(currentPos.lat, currentPos.lng, best.info.lat, best.info.lng) - (currentHeading || 0) + 360) % 360;
+      document.getElementById('friendStripArrow').style.transform = `rotate(${Math.round(rel)}deg)`;
+      document.getElementById('friendStripText').textContent = `${nick} · ${dTxt}${count > 1 ? ` +${count - 1}` : ''}`;
+      strip.style.display = 'flex';
+    }
+    function openFriendStripTarget() {
+      if (friendStripSid) openFriendPopup(friendStripSid);
+    }
+    setInterval(updateFriendStrip, 2000);
 
     function renderFriendsFromCache() {
       if (!shareLocEnabled) {
