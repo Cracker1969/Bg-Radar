@@ -1501,7 +1501,7 @@
         const pr = projectPointToSegment(lat, lng, coords[i][1], coords[i][0], coords[i + 1][1], coords[i + 1][0]);
         if (!best || pr.distMeters < best.d) best = { d: pr.distMeters, i };
       }
-      if ((!best || best.d > 60) && Date.now() - limitFullScanT > 3000) {
+      if (!best || best.d > 60) {
         limitFullScanT = Date.now();
         best = null;
         for (let i = 0; i < coords.length - 1; i++) {
@@ -1550,7 +1550,7 @@
 
     function limitFromOverpass(lat, lng) {
       const now = Date.now();
-      const near = roadLimitCache.t && getDistanceMeters(lat, lng, roadLimitCache.lat, roadLimitCache.lng) < 120 && now - roadLimitCache.t < 120000;
+      const near = roadLimitCache.t && getDistanceMeters(lat, lng, roadLimitCache.lat, roadLimitCache.lng) < 40 && now - roadLimitCache.t < 20000;
       if (!near && !roadLimitBusy && navigator.onLine && now - roadLimitTryT > 3500) {
         roadLimitBusy = true;
         roadLimitTryT = now;
@@ -1578,7 +1578,7 @@
     }
 
     // резерв, когато няма данни за ограничението: тип път + дали сме в населено място (по сградите на картата)
-    function limitFromMapClass(lat, lng) {
+    function mapRoadInfo(lat, lng) {
       if (!map || typeof map.queryRenderedFeatures !== 'function') return null;
       try {
         const style = map.getStyle();
@@ -1591,15 +1591,21 @@
         const feats = map.queryRenderedFeatures([[p.x - 14, p.y - 14], [p.x + 14, p.y + 14]], { layers: roadLayers });
         const cls = feats && feats.length ? feats[0].properties && feats[0].properties.class : null;
         if (!cls) return null;
-        if (cls === 'motorway') return 140;
-        if (cls === 'trunk') return 120;
-        // в България извън населено място е 90, а в населено място е 50
         const bld = bldLayers.length ? map.queryRenderedFeatures([[p.x - 40, p.y - 40], [p.x + 40, p.y + 40]], { layers: bldLayers }) : [];
-        const urban = bld.length >= 3;
-        if (cls === 'primary' || cls === 'secondary' || cls === 'tertiary') return urban ? 50 : 90;
-        if (cls === 'minor' || cls === 'service') return 50;
-        return null;
+        return { cls, urban: bld.length >= 3 };
       } catch (e) { return null; }
+    }
+
+    function limitFromMapClass(lat, lng) {
+      const info = mapRoadInfo(lat, lng);
+      if (!info) return null;
+      const { cls, urban } = info;
+      if (cls === 'motorway') return 140;
+      if (cls === 'trunk') return 120;
+      // в България извън населено място е 90, а в населено място е 50
+      if (cls === 'primary' || cls === 'secondary' || cls === 'tertiary') return urban ? 50 : 90;
+      if (cls === 'minor' || cls === 'service') return 50;
+      return null;
     }
 
     function getCurrentRoadLimit(lat, lng) {
@@ -4045,7 +4051,10 @@
           const osmTagged = !!annot || (osmL && !roadLimitCache.est);
           const mapL = osmTagged ? null : limitFromMapClass(lat, lng);
           if (osmTagged) {
-            updateHudLimitDisplay(osmL, false, false);
+            let v = osmL;
+            const info = mapRoadInfo(lat, lng);
+            if (info && info.urban && v > 50 && info.cls !== 'motorway' && info.cls !== 'trunk') v = 50;
+            updateHudLimitDisplay(v, false, false);
           } else if (mapL) {
             // оценката по карта отчита дали сме в населено място (50 в града, 90 извън него)
             updateHudLimitDisplay(mapL, false, true);
