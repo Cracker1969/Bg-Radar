@@ -744,17 +744,10 @@
     <button class="drawer-item" data-close="1" onclick="startPickPoint()">📌 Добави камера с тап на картата</button>
     <button id="btnGps" class="drawer-item" onclick="toggleGps()">📍 GPS</button>
     <button id="btnSim" class="drawer-item" onclick="toggleSim()">🚗 Тест</button>
-    <button id="btnShareLoc" class="drawer-item" onclick="toggleFriendShare()">👥 Приятели: ИЗКЛ</button>
     <button id="btnFullscreen" class="drawer-item" onclick="toggleFullscreen()">⛶ Цял екран</button>
     <button id="btn3D" class="drawer-item active" onclick="toggle3D()">🧊 3D</button>
-    <button id="btnTheme" class="drawer-item" onclick="cycleThemeMode()">🌓 Режим: Авто</button>
     <button id="btnRecenter" class="drawer-item following" onclick="recenterMap()">🎯 Следи</button>
     <button class="drawer-item" onclick="openSettingsSheet()">⚙️ Настройки</button>
-    <button id="btnLite" class="drawer-item" onclick="toggleLite()">⚡ Лек режим</button>
-    <button class="drawer-item" data-close="1" onclick="openSectionsBuilder()">📏 Отсечки</button>
-    <button id="btnOfflineMap" class="drawer-item" data-close="1" onclick="downloadOfflineMap()">⬇️ Офлайн карта</button>
-    <button id="btnUpdateCams" class="drawer-item" data-close="1" onclick="updateNewCameras()">🆕 Нови камери</button>
-    <button class="drawer-item danger" onclick="exitApp()">⏻ Изход</button>
   </div>
 
   <div id="sheetBackdrop" class="sheet-backdrop" onclick="closeSheets()"></div>
@@ -781,14 +774,14 @@
       <div class="settings-group">Глас и звук</div>
       <button class="sheet-item" onclick="openSheet('voiceSheet')">🔊 Глас, звук и проба ›</button>
       <div class="settings-group">Екран</div>
-      <button id="sTheme" class="sheet-item" onclick="cycleThemeMode(); refreshSettingsSheet()">🌓 Режим: Авто</button>
-      <button id="sLite" class="sheet-item" onclick="toggleLite(); refreshSettingsSheet()">⚡ Лек режим</button>
+      <button id="btnTheme" class="sheet-item" onclick="cycleThemeMode()">🌓 Режим: Авто</button>
+      <button id="btnLite" class="sheet-item" onclick="toggleLite()">⚡ Лек режим</button>
       <div class="settings-group">Връзка</div>
-      <button id="sShare" class="sheet-item" onclick="toggleFriendShare(); refreshSettingsSheet()">👥 Приятели: ИЗКЛ</button>
+      <button id="btnShareLoc" class="sheet-item" onclick="toggleFriendShare()">👥 Приятели: ИЗКЛ</button>
       <div class="settings-group">Данни</div>
       <button class="sheet-item" onclick="closeSheets(); openSectionsBuilder()">📏 Отсечки за средна скорост</button>
-      <button class="sheet-item" onclick="closeSheets(); downloadOfflineMap()">⬇️ Офлайн карта</button>
-      <button class="sheet-item" onclick="closeSheets(); updateNewCameras()">🆕 Нови камери</button>
+      <button id="btnOfflineMap" class="sheet-item" onclick="closeSheets(); downloadOfflineMap()">⬇️ Офлайн карта</button>
+      <button id="btnUpdateCams" class="sheet-item" onclick="closeSheets(); updateNewCameras()">🆕 Нови камери</button>
       <div class="settings-group">Друго</div>
       <button class="sheet-item danger" onclick="closeSheets(); exitApp()">⏻ Изход</button>
     </div>
@@ -4526,12 +4519,7 @@
       openSheet('nearSheet');
     }
 
-    function refreshSettingsSheet() {
-      const t = (src, dst) => { const a = document.getElementById(src), b = document.getElementById(dst); if (a && b) b.textContent = a.textContent; };
-      t('btnTheme', 'sTheme'); t('btnLite', 'sLite'); t('btnShareLoc', 'sShare');
-    }
     function openSettingsSheet() {
-      refreshSettingsSheet();
       openSheet('settingsSheet');
     }
     function openSheet(id) {
