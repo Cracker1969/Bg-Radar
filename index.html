@@ -453,6 +453,124 @@
     .sb-table td, .sb-table th { border-bottom: 1px solid #334155; padding: 4px 3px; text-align: left; vertical-align: top; }
     .sb-row { background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 8px 10px; margin: 5px 0; font-size: 12px; cursor: pointer; }
     .sb-ok { color: #34d399; } .sb-warn { color: #fbbf24; }
+
+    /* ===== Waze-style layout ===== */
+    .top-bar { top: calc(env(safe-area-inset-top, 0px) + 6px); left: 50%; transform: translateX(-50%); right: auto; z-index: 40; }
+    .fab-toggle {
+      position: fixed; top: calc(env(safe-area-inset-top, 0px) + 56px); left: 12px;
+      width: 56px; height: 56px; border-radius: 16px; border: none; background: #fff; color: #111;
+      font-size: 26px; box-shadow: 0 2px 10px rgba(0,0,0,.28); z-index: 96; cursor: pointer;
+    }
+    .hud-limit-sign {
+      position: fixed; top: calc(env(safe-area-inset-top, 0px) + 122px); left: 12px;
+      width: 56px; height: 56px; border-radius: 50%; background: #fff; border: 5px solid #dc2626;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 60;
+      box-shadow: 0 2px 8px rgba(0,0,0,.25); color: #111;
+    }
+    .hud-limit-val { font-size: 18px; font-weight: 800; color: #111; line-height: 1; }
+    .hud-limit-sub { display: none; }
+    .right-stack {
+      position: fixed; right: 12px; top: calc(env(safe-area-inset-top, 0px) + 56px);
+      display: flex; flex-direction: column; gap: 12px; z-index: 60;
+    }
+    .round-btn {
+      width: 60px; height: 60px; border-radius: 50%; border: none; background: #fff; color: #111;
+      font-size: 24px; box-shadow: 0 2px 10px rgba(0,0,0,.28); cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+    }
+    #speedometer.speedometer {
+      position: fixed; left: 12px; bottom: calc(env(safe-area-inset-bottom, 0px) + 128px);
+      width: 92px; height: 92px; border-radius: 50%; background: #1f2937; border: 4px solid #4b5563;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 60;
+      box-shadow: 0 2px 10px rgba(0,0,0,.35);
+    }
+    .btn-add {
+      position: fixed; right: 14px; bottom: calc(env(safe-area-inset-bottom, 0px) + 128px);
+      width: 70px; height: 70px; border-radius: 18px; border: none; background: #fcd34d; color: #111;
+      font-size: 30px; box-shadow: 0 3px 12px rgba(0,0,0,.3); z-index: 60; cursor: pointer;
+      display: flex; align-items: center; justify-content: center; padding: 0;
+    }
+    .btn-add-plus { position: absolute; right: 8px; bottom: 6px; font-size: 20px; font-weight: 800; color: #111; }
+    .home-sheet {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 55;
+      background: #fff; border-radius: 22px 22px 0 0; box-shadow: 0 -4px 18px rgba(0,0,0,.2);
+      padding: 10px 14px calc(env(safe-area-inset-bottom, 0px) + 14px);
+    }
+    .home-sheet::before { content: ""; display: block; width: 44px; height: 5px; border-radius: 3px; background: #cbd5e1; margin: 0 auto 12px; }
+    .home-search {
+      width: 100%; height: 54px; border: none; border-radius: 27px; background: #eef1f5; color: #6b7280;
+      font-size: 18px; text-align: left; padding: 0 18px; display: flex; align-items: center; gap: 12px; cursor: pointer;
+    }
+    .home-search-ico { font-size: 18px; }
+
+    .nav-panel {
+      position: fixed; inset: 0; z-index: 90; background: #fff; color: #111;
+      padding: calc(env(safe-area-inset-top, 0px) + 12px) 12px 12px;
+      transform: translateY(-102%); transition: transform .25s ease;
+    }
+    .nav-panel.visible { transform: none; }
+    .nav-panel .nav-search-row { display: flex; align-items: center; gap: 8px; }
+    .nav-back {
+      width: 44px; height: 44px; border: none; background: none; color: #111; font-size: 34px; cursor: pointer; line-height: 1;
+    }
+    .nav-panel input#navInput {
+      flex: 1; height: 50px; border: none; border-radius: 25px; background: #eef1f5; color: #111; font-size: 17px; padding: 0 16px;
+    }
+
+    .fab-panel {
+      position: fixed; top: 0; left: 0; bottom: 0; width: 82%; max-width: 340px; z-index: 95;
+      background: #fff; color: #111; overflow-y: auto; display: flex; flex-direction: column;
+      padding: calc(env(safe-area-inset-top, 0px) + 84px) 0 24px;
+      box-shadow: 6px 0 24px rgba(0,0,0,.25);
+      transform: translateX(-105%); transition: transform .25s ease;
+    }
+    .fab-panel.open { transform: none; }
+    .drawer-head { font-size: 24px; font-weight: 800; padding: 0 20px 14px; border-bottom: 1px solid #e5e7eb; margin-bottom: 6px; }
+    .drawer-item {
+      display: block; width: 100%; text-align: left; background: none; border: none; color: #111;
+      font-size: 16px; padding: 14px 20px; cursor: pointer;
+    }
+    .drawer-item.active { color: #1d4ed8; font-weight: 700; }
+    .drawer-item.danger { color: #dc2626; }
+
+    .sheet-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 105; opacity: 0; pointer-events: none; transition: opacity .25s; }
+    .sheet-backdrop.open { opacity: 1; pointer-events: auto; }
+    .sheet {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 110; background: #fff; color: #111;
+      border-radius: 22px 22px 0 0; padding: 10px 18px calc(env(safe-area-inset-bottom, 0px) + 18px);
+      max-height: 82vh; overflow-y: auto; box-shadow: 0 -6px 24px rgba(0,0,0,.25);
+      transform: translateY(105%); transition: transform .25s ease;
+    }
+    .sheet.open { transform: none; }
+    .sheet-grab { width: 44px; height: 5px; border-radius: 3px; background: #cbd5e1; margin: 0 auto 14px; }
+    .sheet-head { display: flex; justify-content: space-between; align-items: center; font-size: 22px; font-weight: 800; margin-bottom: 16px; }
+    .sheet-close { background: none; border: none; font-size: 22px; color: #111; cursor: pointer; }
+    .sheet-list { display: flex; flex-direction: column; gap: 10px; }
+    .sheet-item {
+      width: 100%; text-align: left; border: none; border-radius: 16px; background: #f1f3f6; color: #111;
+      font-size: 17px; padding: 16px; cursor: pointer;
+    }
+    .report-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px 6px; text-align: center; }
+    .report-cell {
+      background: none; border: none; color: #111; font-size: 13px; font-weight: 700; cursor: pointer;
+      display: flex; flex-direction: column; align-items: center; gap: 8px;
+    }
+    .rc-ico {
+      width: 76px; height: 76px; border-radius: 50%; background: #f1f3f6; display: flex; align-items: center; justify-content: center; font-size: 34px;
+    }
+    .sheet-tall { max-height: 90vh; }
+    .fab-panel {
+      display: flex !important; top: 0 !important; bottom: 0 !important; height: auto !important;
+      max-height: none !important; width: 82% !important; max-width: 340px !important;
+      background: #fff !important; backdrop-filter: none !important; border: none !important;
+      border-radius: 0 22px 22px 0 !important; padding: calc(env(safe-area-inset-top, 0px) + 128px) 0 24px !important;
+      align-items: stretch !important; gap: 0 !important;
+    }
+    .fab-panel button { color: #111 !important; opacity: 1 !important; text-shadow: none !important; }
+    .fab-panel .drawer-item.active { color: #1d4ed8 !important; }
+    .fab-panel .drawer-item.danger { color: #dc2626 !important; }
+    .fab-toggle.open, .fab-toggle { background: #fff !important; color: #111 !important; border: none !important; }
+    body:has(.nav-panel.visible) .fab-toggle, body:has(.nav-panel.visible) .hud-limit-sign, body:has(.nav-panel.visible) .right-stack { display: none !important; }
   </style>
 </head>
 <body>
@@ -471,6 +589,7 @@
 
   <div id="navPanel" class="nav-panel">
     <div class="nav-search-row">
+      <button class="nav-back" onclick="toggleNavPanel()" aria-label="Назад">‹</button>
       <input id="navInput" type="text" placeholder="Град, улица, блок... или цъкни на картата" onkeydown="if(event.key==='Enter') searchDestination()" />
       <button id="btnMic" class="btn-mic" onclick="startVoiceSearch()" title="Гласово търсене">🎤</button>
       <button class="btn-search" onclick="searchDestination()">Търси</button>
@@ -521,53 +640,73 @@
 
   <div id="map"></div>
 
-  <div class="bottom-bar">
-    <div class="hud-gauges">
-      <div id="hudLimitSign" class="hud-limit-sign" title="Текущ лимит на скоростта">
-        <span id="hudLimitVal" class="hud-limit-val">--</span>
-        <span class="hud-limit-sub">ЛИМИТ</span>
-      </div>
-      <div id="speedometer" class="speedometer">
-        <div id="speedVal" class="speed-val">0</div>
-        <div class="speed-unit">КМ/Ч</div>
-      </div>
-    </div>
-    <div class="right-actions">
-      <div id="fabPanel" class="fab-panel">
-      <div class="mini-row">
-        <button id="btnNav" class="btn btn-nav" data-close="1" onclick="toggleNavPanel()">🧭 Накъде?</button>
-        <button id="btnGps" class="btn btn-gps" onclick="toggleGps()">📍 GPS</button>
-        <button id="btnSim" class="btn btn-sim" onclick="toggleSim()">🚗 Тест</button>
-      </div>
-      <div class="quick-report-row">
-        <button class="btn-quick police" onclick="quickReportSignal('police', 'Полицейски патрул')">🚓 Полиция</button>
-        <button class="btn-quick hazard" onclick="quickReportSignal('hazard', 'Опасност / Ремонт на пътя')">🚧 Опасност</button>
-        <button class="btn-quick traffic" onclick="quickReportSignal('traffic', 'Задръстване / Бавен трафик')">🚗 Трафик</button>
-      </div>
-      <div class="mini-row">
-        <button id="btnShareLoc" class="btn-small-pill" onclick="toggleFriendShare()">👥 Приятели: ИЗКЛ</button>
-        <button id="btnFullscreen" class="btn-small-pill btn-fullscreen" onclick="toggleFullscreen()">⛶ Цял екран</button>
-        <button id="btn3D" class="btn-small-pill btn-3d active" onclick="toggle3D()">🧊 3D</button>
-        <button id="btnTheme" class="btn-small-pill" onclick="cycleThemeMode()">🌓 Режим: Авто</button>
-        <button id="btnRecenter" class="btn-small-pill btn-recenter following" onclick="recenterMap()">🎯 Следи</button>
-      </div>
-      <div class="mini-row">
-        <button id="btnVoiceGender" class="btn-small-pill" onclick="toggleVoiceGender()">👩 Глас: Жена</button>
-        <button id="btnVoiceTest" class="btn-small-pill" onclick="testVoice()">▶ Проба</button>
-        <button id="btnSound" class="btn-small-pill" onclick="toggleSound()">🔊 Звук: ВКЛ</button>
-        <button class="btn-small-pill" data-close="1" onclick="openSectionsBuilder()">📏 Отсечки</button>
-        <button class="btn-small-pill" style="border-color:#ef4444;color:#fca5a5" onclick="exitApp()">⏻ Изход</button>
-        <button id="btnLite" class="btn-small-pill" onclick="toggleLite()">⚡ Лек режим</button>
-        <button id="btnOfflineMap" class="btn-small-pill" data-close="1" onclick="downloadOfflineMap()">⬇️ Офлайн карта</button>
-        <button id="btnUpdateCams" class="btn-small-pill" data-close="1" onclick="updateNewCameras()">🆕 Нови камери</button>
-      </div>
-      </div>
-      <div class="add-row">
-        <button id="fabToggle" class="fab-toggle" onclick="toggleFabPanel(event)" aria-label="Меню">☰</button>
-        <button class="btn-add" onclick="openAddModal()">+ Добави сигнал</button>
-      </div>
+  <button id="fabToggle" class="fab-toggle" onclick="toggleFabPanel(event)" aria-label="Меню">☰</button>
+
+  <div id="hudLimitSign" class="hud-limit-sign" title="Текущ лимит на скоростта">
+    <span id="hudLimitVal" class="hud-limit-val">--</span>
+    <span class="hud-limit-sub">ЛИМИТ</span>
+  </div>
+
+  <div class="right-stack">
+    <button class="round-btn" onclick="openSheet('voiceSheet')" aria-label="Глас и звук">🔊</button>
+    <button class="round-btn" onclick="recenterMap()" aria-label="Следи">🎯</button>
+    <button class="round-btn" onclick="toggle3D()" aria-label="3D">🧊</button>
+  </div>
+
+  <div id="speedometer" class="speedometer">
+    <div id="speedVal" class="speed-val">0</div>
+    <div class="speed-unit">км/ч</div>
+  </div>
+
+  <div id="fabPanel" class="fab-panel">
+    <div class="drawer-head">BG Radar 3D</div>
+    <button id="btnNav" class="drawer-item" data-close="1" onclick="toggleNavPanel()">🧭 Накъде?</button>
+    <button id="btnGps" class="drawer-item" onclick="toggleGps()">📍 GPS</button>
+    <button id="btnSim" class="drawer-item" onclick="toggleSim()">🚗 Тест</button>
+    <button id="btnShareLoc" class="drawer-item" onclick="toggleFriendShare()">👥 Приятели: ИЗКЛ</button>
+    <button id="btnFullscreen" class="drawer-item" onclick="toggleFullscreen()">⛶ Цял екран</button>
+    <button id="btn3D" class="drawer-item active" onclick="toggle3D()">🧊 3D</button>
+    <button id="btnTheme" class="drawer-item" onclick="cycleThemeMode()">🌓 Режим: Авто</button>
+    <button id="btnRecenter" class="drawer-item following" onclick="recenterMap()">🎯 Следи</button>
+    <button id="btnLite" class="drawer-item" onclick="toggleLite()">⚡ Лек режим</button>
+    <button class="drawer-item" data-close="1" onclick="openSectionsBuilder()">📏 Отсечки</button>
+    <button id="btnOfflineMap" class="drawer-item" data-close="1" onclick="downloadOfflineMap()">⬇️ Офлайн карта</button>
+    <button id="btnUpdateCams" class="drawer-item" data-close="1" onclick="updateNewCameras()">🆕 Нови камери</button>
+    <button class="drawer-item danger" onclick="exitApp()">⏻ Изход</button>
+  </div>
+
+  <div id="sheetBackdrop" class="sheet-backdrop" onclick="closeSheets()"></div>
+
+  <div id="voiceSheet" class="sheet">
+    <div class="sheet-grab"></div>
+    <div class="sheet-head"><span>Изговаряни указания</span><button class="sheet-close" onclick="closeSheets()" aria-label="Затвори">✕</button></div>
+    <div class="sheet-list">
+      <button id="btnSound" class="sheet-item" onclick="toggleSound()">🔊 Звук: ВКЛ</button>
+      <button id="btnVoiceGender" class="sheet-item" onclick="toggleVoiceGender()">👩 Глас: Жена</button>
+      <button id="btnVoiceTest" class="sheet-item" onclick="testVoice()">▶ Проба на гласа</button>
     </div>
   </div>
+
+  <div id="reportSheet" class="sheet">
+    <div class="sheet-grab"></div>
+    <div class="sheet-head"><span>Какво виждате?</span><button class="sheet-close" onclick="closeSheets()" aria-label="Затвори">✕</button></div>
+    <div class="report-grid">
+      <button class="report-cell" onclick="closeSheets(); quickReportSignal('traffic', 'Задръстване / Бавен трафик')"><span class="rc-ico">🚗</span>Задръстване</button>
+      <button class="report-cell" onclick="closeSheets(); quickReportSignal('police', 'Полицейски патрул')"><span class="rc-ico">🚓</span>Полиция</button>
+      <button class="report-cell" onclick="closeSheets(); quickReportSignal('hazard', 'Катастрофа')"><span class="rc-ico">💥</span>Катастрофа</button>
+      <button class="report-cell" onclick="closeSheets(); quickReportSignal('hazard', 'Опасност / Ремонт на пътя')"><span class="rc-ico">⚠️</span>Опасност</button>
+      <button class="report-cell" onclick="closeSheets(); quickReportSignal('hazard', 'Затваряне на пътя')"><span class="rc-ico">🚧</span>Затваряне</button>
+      <button class="report-cell" onclick="closeSheets(); quickReportSignal('hazard', 'Блокирана лента')"><span class="rc-ico">🛑</span>Блокирана лента</button>
+      <button class="report-cell" onclick="closeSheets(); openAddModal()"><span class="rc-ico">📷</span>Камера</button>
+      <button class="report-cell" onclick="closeSheets(); openAddModal()"><span class="rc-ico">📍</span>Друго</button>
+    </div>
+  </div>
+
+  <div id="homeSheet" class="home-sheet">
+    <button class="home-search" onclick="toggleNavPanel()"><span class="home-search-ico">🔍</span>Накъде?</button>
+  </div>
+
+  <button class="btn-add" onclick="openSheet('reportSheet')" aria-label="Добави сигнал">⚠️<span class="btn-add-plus">+</span></button>
 
   <div id="addModal" class="modal-backdrop">
     <div class="modal">
@@ -901,7 +1040,7 @@
     const TEMPORARY_SIGNAL_TYPES = new Set(['police', 'hazard', 'traffic']);
     const TEMP_SIGNAL_TTL_MS = 2 * 60 * 60 * 1000;
     const REROUTE_DIST_THRESHOLD_M = 90;
-    const REROUTE_COOLDOWN_MS = 2500;
+    const REROUTE_COOLDOWN_MS = 1500;
     const COMPLETED_SECTION_COOLDOWN_MS = 10 * 60 * 1000;
     const ONLINE_TTL_MS = 75000;
     const SESSION_ID = 'u_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
@@ -3544,7 +3683,7 @@
         const offThr = Math.max(35, Math.min(80, lastGpsAccuracy * 1.3));
         if (closestOnRoute && closestOnRoute.distMeters > offThr && (isActuallyMoving || currentSpeed >= 8)) {
           offRouteCount++;
-          if (offRouteCount >= 2 || closestOnRoute.distMeters > offThr * 2) {
+          if (offRouteCount >= 1 || closestOnRoute.distMeters > offThr * 2) {
             recalculateActiveRoute(lat, lng);
           }
         } else if (closestOnRoute && closestOnRoute.distMeters < offThr * 0.6) {
@@ -4005,6 +4144,16 @@
       }
     }
 
+    function openSheet(id) {
+      closeFabPanel();
+      document.querySelectorAll('.sheet.open').forEach(el => el.classList.remove('open'));
+      document.getElementById(id).classList.add('open');
+      document.getElementById('sheetBackdrop').classList.add('open');
+    }
+    function closeSheets() {
+      document.querySelectorAll('.sheet.open').forEach(el => el.classList.remove('open'));
+      document.getElementById('sheetBackdrop').classList.remove('open');
+    }
     function toggleNavPanel() {
       const panel = document.getElementById('navPanel');
       const btn = document.getElementById('btnNav');
