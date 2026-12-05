@@ -3761,7 +3761,7 @@
           const rl = annot || limitFromOverpass(lat, lng);
           if (rl) {
             updateHudLimitDisplay(rl, false, !annot && roadLimitCache.est);
-          } else if (lastSignLimit && getDistanceMeters(lat, lng, lastSignLimit.lat, lastSignLimit.lng) < 1500) {
+          } else if (lastSignLimit && getDistanceMeters(lat, lng, lastSignLimit.lat, lastSignLimit.lng) < 400) {
             updateHudLimitDisplay(lastSignLimit.v, false);
           } else {
             updateHudLimitDisplay(null, false);
