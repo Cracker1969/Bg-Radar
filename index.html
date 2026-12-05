@@ -364,6 +364,7 @@
     }
     .cam-marker.section { background: #7c3aed; }
     .cam-marker.police { background: #2563eb; font-size: 16px; }
+    .cam-marker.dubious { opacity: 0.4; filter: grayscale(0.7); border-style: dashed; }
     .cam-marker.hazard { background: #d97706; font-size: 16px; }
     .cam-marker.traffic { background: #ea580c; font-size: 16px; }
 
@@ -708,7 +709,7 @@
           map.setLayoutProperty(l.id, 'visibility', liteMode ? 'none' : 'visible');
         });
       } catch (e) {}
-      renderCameras(true);
+      try { renderCameras(true); } catch (e) { console.warn('renderCameras', e); }
     }
 
     function toggleLite() {
@@ -1739,7 +1740,7 @@
     }
 
     const ROAD_SNAP_KEY = 'bg_radar_road_snap_v1';
-    const ROAD_SNAP_MAX_M = 250;
+    const ROAD_SNAP_MAX_M = 400;
     let roadSnapMap = {};
     try { roadSnapMap = JSON.parse(localStorage.getItem(ROAD_SNAP_KEY) || '{}') || {}; } catch (e) { roadSnapMap = {}; }
     const roadSnapTried = new Set();
@@ -1747,10 +1748,15 @@
 
     function getRoadSnapped(cam) {
       const r = roadSnapMap[cam.id];
-      if (r && Math.abs(r.o1 - cam.lat) < 1e-6 && Math.abs(r.o2 - cam.lng) < 1e-6) {
+      if (r && !r.bad && Math.abs(r.o1 - cam.lat) < 1e-6 && Math.abs(r.o2 - cam.lng) < 1e-6) {
         return { lat: r.a, lng: r.b, snapped: true };
       }
       return null;
+    }
+
+    function isBadPos(cam) {
+      const r = roadSnapMap[cam.id];
+      return !!(r && r.bad && Math.abs(r.o1 - cam.lat) < 1e-6 && Math.abs(r.o2 - cam.lng) < 1e-6);
     }
 
     function canRoadSnap(cam) {
@@ -1772,7 +1778,7 @@
 
       for (const cam of cameras) {
         if (budget <= 0) break;
-        if (!canRoadSnap(cam) || roadSnapTried.has(cam.id + '@' + Math.round(map.getZoom()))) continue;
+        if (!canRoadSnap(cam) || isBadPos(cam) || roadSnapTried.has(cam.id + '@' + Math.round(map.getZoom()))) continue;
         if (getRoadSnapped(cam)) continue;
         if (!bounds.contains([cam.lng, cam.lat])) continue;
         budget--;
@@ -1822,6 +1828,21 @@
 
     // надеждно залепване през OSRM "nearest" (не зависи от плочките на картата)
     const osrmSnapTried = new Set();
+    const approachTried = new Set();
+    async function approachSnap(cam, heading) {
+      try {
+        let url = `https://router.project-osrm.org/nearest/v1/driving/${cam.lng},${cam.lat}?number=1`;
+        if (typeof heading === 'number' && !isNaN(heading)) url += `&bearings=${Math.round(heading)},70`;
+        const res = await fetch(url, { signal: createTimeoutSignal(6000) });
+        const data = await res.json();
+        const wp = data && data.waypoints && data.waypoints[0];
+        if (wp && Array.isArray(wp.location) && typeof wp.distance === 'number' && wp.distance <= 600) {
+          roadSnapMap[cam.id] = { a: +wp.location[1].toFixed(6), b: +wp.location[0].toFixed(6), o1: cam.lat, o2: cam.lng };
+          try { localStorage.setItem(ROAD_SNAP_KEY, JSON.stringify(roadSnapMap)); } catch (e) {}
+          renderCameras(true);
+        }
+      } catch (e) { approachTried.delete(cam.id); }
+    }
     let osrmSnapRunning = false;
     async function runOsrmSnapQueue() {
       if (osrmSnapRunning || !navigator.onLine) return;
@@ -1831,7 +1852,7 @@
           const here = currentPos;
           let cand = null, candD = Infinity;
           for (const cam of cameras) {
-            if (!canRoadSnap(cam) || osrmSnapTried.has(cam.id) || getRoadSnapped(cam)) continue;
+            if (!canRoadSnap(cam) || osrmSnapTried.has(cam.id) || getRoadSnapped(cam) || isBadPos(cam)) continue;
             const d = getDistanceMeters(here.lat, here.lng, cam.lat, cam.lng);
             if (d < 6000 && d < candD) { cand = cam; candD = d; }
           }
@@ -1843,7 +1864,12 @@
             const res = await fetch(url, { signal: createTimeoutSignal(6000) });
             const data = await res.json();
             const wp = data && data.waypoints && data.waypoints[0];
-            if (wp && Array.isArray(wp.location) && typeof wp.distance === 'number' && wp.distance <= ROAD_SNAP_MAX_M) {
+            if (wp && typeof wp.distance === 'number' && wp.distance > ROAD_SNAP_MAX_M) {
+              // координатите са твърде далеч от всеки път (напр. в морето) – неточна позиция
+              roadSnapMap[cand.id] = { bad: true, o1: cand.lat, o2: cand.lng };
+              try { localStorage.setItem(ROAD_SNAP_KEY, JSON.stringify(roadSnapMap)); } catch (e) {}
+              renderCameras();
+            } else if (wp && Array.isArray(wp.location) && typeof wp.distance === 'number') {
               roadSnapMap[cand.id] = { a: +wp.location[1].toFixed(6), b: +wp.location[0].toFixed(6), o1: cand.lat, o2: cand.lng };
               try { localStorage.setItem(ROAD_SNAP_KEY, JSON.stringify(roadSnapMap)); } catch (e) {}
               renderCameras();
@@ -1876,14 +1902,16 @@
       }
 
       const bb = getRouteBBox(coords);
-      if (cam.lat < bb.minLat - 0.001 || cam.lat > bb.maxLat + 0.001 ||
-          cam.lng < bb.minLng - 0.0015 || cam.lng > bb.maxLng + 0.0015) {
+      if (cam.lat < bb.minLat - 0.006 || cam.lat > bb.maxLat + 0.006 ||
+          cam.lng < bb.minLng - 0.008 || cam.lng > bb.maxLng + 0.008) {
         return rs || { lat: cam.lat, lng: cam.lng, snapped: false };
       }
 
       const base = rs || { lat: cam.lat, lng: cam.lng };
       const best = findClosestOnPolyline(base.lat, base.lng, coords);
-      if (best && best.distMeters <= 55) {
+      // при маршрут: камерите наблизо до него се залепват към самия маршрут
+      const routeLim = rs ? 55 : (isBadPos(cam) ? 500 : 150);
+      if (best && best.distMeters <= routeLim) {
         return { lat: best.lat, lng: best.lng, snapped: true };
       }
 
@@ -2773,8 +2801,9 @@
       map.on('idle', scheduleRoadSnap);
       map.on('moveend', scheduleCamRender);
 
+      map.on('error', e => console.warn('map error', e && e.error));
       map.on('load', () => {
-        applyLiteMode();
+        try { applyLiteMode(); } catch (e) { console.warn('lite', e); }
         if (!map.getSource('route-src')) {
           map.addSource('route-src', {
             type: 'geojson',
@@ -2964,6 +2993,9 @@
       descEl.style.marginTop = '4px';
       descEl.textContent = String(cam.desc || '');
 
+      const badNote = isBadPos(cam) ? Object.assign(document.createElement('div'), { textContent: '⚠️ Позицията е неточна (далеч от път) – без аларма.' }) : null;
+      if (badNote) { badNote.style.cssText = 'font-size:11px;color:#fbbf24;margin-top:4px;'; }
+
       const votesEl = document.createElement('div');
       votesEl.style.fontSize = '11px';
       votesEl.style.color = '#94a3b8';
@@ -2993,7 +3025,9 @@
         voteRow.appendChild(remBtn);
       }
 
-      box.append(title, descEl, votesEl, voteRow);
+      box.append(title, descEl);
+      if (badNote) box.append(badNote);
+      box.append(votesEl, voteRow);
       return box;
     }
 
@@ -3053,7 +3087,8 @@
       for (const cam of vis) {
         keep.add(cam.id);
         const effPos = getEffectiveCamCoords(cam);
-        const key = `${effPos.lat}|${effPos.lng}|${cam.type}|${cam.limit}|${cam.votes}|${cam.desc || ''}`;
+        const bad = isBadPos(cam);
+        const key = `${effPos.lat}|${effPos.lng}|${cam.type}|${cam.limit}|${cam.votes}|${cam.desc || ''}|${bad ? 1 : 0}`;
         const ex = camMarkerMap.get(cam.id);
         if (ex && ex.key === key && !force) continue;
         if (ex) { ex.marker.remove(); camMarkerMap.delete(cam.id); }
@@ -3063,7 +3098,7 @@
           : (cam.type === 'hazard' ? 'hazard'
           : (cam.type === 'traffic' ? 'traffic'
           : (cam.type === 'section' ? 'section' : '')));
-        el.className = cls ? `cam-marker ${cls}` : 'cam-marker';
+        el.className = (cls ? `cam-marker ${cls}` : 'cam-marker') + (bad ? ' dubious' : '');
         el.textContent = getMarkerLabel(cam);
 
         const popup = new maplibregl.Popup({ offset: 20, closeButton: true });
@@ -3549,9 +3584,16 @@
 
       for (const cam of cameras) {
         const rawDist = getDistanceMeters(lat, lng, cam.lat, cam.lng);
-        if (rawDist > alertRange + ROAD_SNAP_MAX_M + 20) continue;
+        const badCam = isBadPos(cam);
+        // приближаваме неточна камера без маршрут: залепваме я към пътя по посока на движение
+        if (badCam && rawDist < 600 && currentSpeed >= 10 && !approachTried.has(cam.id) && navigator.onLine) {
+          approachTried.add(cam.id);
+          approachSnap(cam, currentHeading);
+        }
+        if (rawDist > alertRange + (badCam ? 620 : ROAD_SNAP_MAX_M + 20)) continue;
 
         const eff = getEffectiveCamCoords(cam);
+        if (badCam && !eff.snapped) continue;
         const d = eff.snapped ? getDistanceMeters(lat, lng, eff.lat, eff.lng) : rawDist;
         if (d > alertRange) continue;
 
