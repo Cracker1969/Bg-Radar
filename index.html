@@ -4528,9 +4528,10 @@
       return await res.json();
     }
 
-    async function geoNominatim(q) {
+    async function geoNominatim(q, featuretype = '') {
       const bias = `&viewbox=${(currentPos.lng - 1.2).toFixed(3)},${(currentPos.lat + 0.9).toFixed(3)},${(currentPos.lng + 1.2).toFixed(3)},${(currentPos.lat - 0.9).toFixed(3)}`;
-      const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=bg&accept-language=bg&limit=6${bias}&q=${encodeURIComponent(q)}`;
+      const ft = featuretype ? `&featuretype=${featuretype}` : '';
+      const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=bg&accept-language=bg&limit=${featuretype ? 3 : 6}${ft}${bias}&q=${encodeURIComponent(q)}`;
       const arr = await geoFetchJson(url, 9000);
       return (Array.isArray(arr) ? arr : []).map(p => ({
         lat: parseFloat(p.lat), lon: parseFloat(p.lon),
@@ -4580,7 +4581,7 @@
         item.className = 'nav-result-item';
         const distKm = (getDistanceMeters(currentPos.lat, currentPos.lng, p.lat, p.lon) / 1000).toFixed(1);
         const strongEl = document.createElement('strong');
-        strongEl.textContent = p.label;
+        strongEl.textContent = (p.center ? '🏙️ Център: ' : '') + p.label;
         const distSpan = document.createElement('span');
         distSpan.style.color = '#38bdf8';
         distSpan.style.fontSize = '11px';
@@ -4617,11 +4618,18 @@
       };
 
       try {
+        // при име без номер (град, курорт, село) първо е центърът на населеното място
+        const plainName = !/\d/.test(rawQ);
+        const centersP = plainName
+          ? geoNominatim(normalizeBgAddressQuery(rawQ), 'settlement')
+              .then(list => list.slice(0, 2).map(c => ({ ...c, center: true })))
+              .catch(() => [])
+          : Promise.resolve([]);
         // най-добрите варианти паралелно, после останалите един по един
         const first = variants.slice(0, 2);
-        const firstRes = await Promise.all(first.map(tryVariant));
+        const [firstRes, centers] = await Promise.all([Promise.all(first.map(tryVariant)), centersP]);
         if (mySeq !== searchSeq) return;
-        let merged = mergeGeoResults(firstRes);
+        let merged = mergeGeoResults([centers, ...firstRes]);
         let note = '';
         if (!merged.length) {
           for (let i = 2; i < variants.length; i++) {
@@ -4642,8 +4650,11 @@
             : '<div class="nav-result-item">Няма връзка с търсачката. Провери интернета.</div>';
           return;
         }
-        merged.sort((x, y) => getDistanceMeters(currentPos.lat, currentPos.lng, x.lat, x.lon) - getDistanceMeters(currentPos.lat, currentPos.lng, y.lat, y.lon));
-        renderGeoResults(resultsEl, merged, note);
+        // центровете остават първи; останалите са по близост
+        const cents = merged.filter(p => p.center);
+        const rest = merged.filter(p => !p.center)
+          .sort((x, y) => getDistanceMeters(currentPos.lat, currentPos.lng, x.lat, x.lon) - getDistanceMeters(currentPos.lat, currentPos.lng, y.lat, y.lon));
+        renderGeoResults(resultsEl, [...cents, ...rest], note);
       } catch (e) {
         resultsEl.innerHTML = '<div class="nav-result-item">Грешка при търсене. Провери интернета.</div>';
       }
