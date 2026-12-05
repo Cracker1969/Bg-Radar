@@ -3582,6 +3582,13 @@
               announceStage.stage = 3;
               announcedStepIdx = nextIdx;
               speakBg(`Сега, ${spoken}.`, true);
+              // какво следва след текущия завой
+              const afterSt = routeSteps[nextIdx + 1];
+              const afterLoc = afterSt && afterSt.maneuver && afterSt.maneuver.location;
+              if (afterLoc && afterSt.maneuver.type !== 'arrive') {
+                const dStepToAfter = getDistanceMeters(st.maneuver.location[1], st.maneuver.location[0], afterLoc[1], afterLoc[0]);
+                speakBg(`След това ${spokenManeuver(afterSt)}, след ${spokenDistance(dStepToAfter)}.`);
+              }
             } else if (announceStage.stage < 2 && nextStepDist <= nearD && nextStepDist > 40) {
               announceStage.stage = 2;
               announcedStepIdx = nextIdx;
