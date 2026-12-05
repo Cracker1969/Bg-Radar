@@ -1,5 +1,5 @@
 // BG Radar 3D – service worker (офлайн приложение + кеш на картата)
-const VER = 'v20';
+const VER = 'v21';
 const SHELL = 'bgr-shell-' + VER;
 const TILES = 'bgr-tiles-v1';          // не се трие при нова версия
 const MAX_TILE_ENTRIES = 9000;
@@ -69,9 +69,11 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
 
-  // карта: стил, тайлове, шрифтове, спрайтове
+  // карта: само плочките (.pbf/.png) се кешират; стилът и спрайтовете минават директно през мрежата
   if (url.hostname.endsWith('openfreemap.org')) {
-    e.respondWith(cacheFirst(req, TILES, true).catch(() => new Response('', { status: 504 })));
+    if (/\.(pbf|png)$/i.test(url.pathname) && req.headers.get('range') === null) {
+      e.respondWith(cacheFirst(req, TILES, true).catch(() => fetch(req)));
+    }
     return;
   }
   // MapLibre от CDN
