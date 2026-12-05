@@ -649,7 +649,10 @@
           <div id="routeManeuver" class="route-maneuver">Следвайте маршрута</div>
           <div id="routeDest" class="route-dest">Избран маршрут</div>
         </div>
-        <button class="btn-clear-route" onclick="clearRoute()">✕ Спри</button>
+        <div style="display:flex;gap:6px;flex-shrink:0">
+          <button id="btnRouteTest" class="btn-clear-route" onclick="toggleRouteTest()">🧪 Тест</button>
+          <button class="btn-clear-route" onclick="clearRoute()">✕ Спри</button>
+        </div>
       </div>
       <div id="routeAltRow" class="route-alt-row"></div>
     </div>
@@ -4217,6 +4220,32 @@
       }
     }
 
+    // Тест по избрания маршрут: симулира движение по маршрута до адреса
+    let routeTestActive = false;
+    function toggleRouteTest() {
+      if (simInterval || simStarting) { toggleSim(); return; }
+      if (!activeDest || !Array.isArray(activeRouteCoords) || activeRouteCoords.length < 2) {
+        alert('Първо избери адрес и маршрут.');
+        return;
+      }
+      if (gpsWatchId !== null) toggleGps();
+      routeTestActive = true;
+      setGpsStatus('• Тест по маршрута');
+      unlockAudio();
+      document.getElementById('btnSim').classList.add('active');
+      document.getElementById('simControls').classList.add('visible');
+      requestWakeLock();
+      simTrack = buildInterpolatedTrack(activeRouteCoords);
+      simDistanceAlongTrack = 0;
+      simLastTickTime = performance.now();
+      prevPos = null;
+      const startSample = sampleTrackAtDistance(simTrack, 0);
+      if (startSample) updatePosition(startSample.lat, startSample.lng, simSpeed, startSample.heading, startSample.heading);
+      if (simInterval) clearInterval(simInterval);
+      simInterval = setInterval(stepSimulationFrame, 80);
+      document.getElementById('btnRouteTest').textContent = '⏹ Стоп тест';
+    }
+
     async function toggleSim() {
       const btn = document.getElementById('btnSim');
       const panel = document.getElementById('simControls');
@@ -4228,6 +4257,9 @@
         simStarting = false;
         simTrack = null;
         simLastTickTime = 0;
+        routeTestActive = false;
+        const rtBtn = document.getElementById('btnRouteTest');
+        if (rtBtn) rtBtn.textContent = '🧪 Тест';
         setGpsStatus('');
         btn.classList.remove('active');
         panel.classList.remove('visible');
@@ -4251,7 +4283,7 @@
     }
 
     function changeRoute() {
-      if (simInterval) {
+      if (simInterval && !routeTestActive) {
         const routeKey = document.getElementById('routeSelect').value;
         loadRoadSimRoute(routeKey);
       }
@@ -4713,6 +4745,7 @@
     }
 
     function clearRoute() {
+      if (routeTestActive && (simInterval || simStarting)) toggleSim();
       activeDest = null;
       availableRoutes = [];
       selectedRouteIdx = 0;
