@@ -712,6 +712,44 @@
       try { renderCameras(true); } catch (e) { console.warn('renderCameras', e); }
     }
 
+    let mapErrCount = 0;
+    function showMapFail(msg) {
+      let bx = document.getElementById('mapFailBox');
+      if (!bx) {
+        bx = document.createElement('div');
+        bx.id = 'mapFailBox';
+        bx.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:9998;background:rgba(15,23,42,0.95);color:#f8fafc;border:1px solid #f59e0b;border-radius:14px;padding:14px 16px;width:min(86vw,320px);text-align:center;font-size:14px;';
+        const t = document.createElement('div');
+        t.id = 'mapFailText';
+        const b = document.createElement('button');
+        b.textContent = '🔄 Презареди картата';
+        b.style.cssText = 'margin-top:10px;padding:8px 14px;border-radius:10px;border:0;background:#0369a1;color:#fff;font-weight:700;';
+        b.onclick = reloadMapFresh;
+        bx.append(t, b);
+        document.body.appendChild(bx);
+      }
+      document.getElementById('mapFailText').textContent = msg;
+      bx.style.display = 'block';
+    }
+    async function reloadMapFresh() {
+      try {
+        if ('caches' in window) await caches.delete('bgr-tiles-v1');
+      } catch (e) {}
+      location.reload();
+    }
+    setTimeout(() => {
+      if (!map) return;
+      if (!map.loaded()) {
+        showMapFail('Картата не се зарежда. Провери интернета и натисни бутона.');
+      }
+    }, 15000);
+    setInterval(() => {
+      if (!map) return;
+      const bx = document.getElementById('mapFailBox');
+      if (map.loaded() && bx && bx.style.display !== 'none') bx.style.display = 'none';
+      if (mapErrCount >= 5 && !map.loaded()) showMapFail('Картата има грешки при зареждане (' + mapErrCount + '). Натисни бутона.');
+    }, 3000);
+
     function toggleLite() {
       liteMode = !liteMode;
       try { localStorage.setItem(LITE_KEY, liteMode ? '1' : '0'); } catch (e) {}
@@ -2801,7 +2839,7 @@
       map.on('idle', scheduleRoadSnap);
       map.on('moveend', scheduleCamRender);
 
-      map.on('error', e => console.warn('map error', e && e.error));
+      map.on('error', e => { console.warn('map error', e && e.error); mapErrCount++; });
       map.on('load', () => {
         try { applyLiteMode(); } catch (e) { console.warn('lite', e); }
         if (!map.getSource('route-src')) {
