@@ -504,11 +504,17 @@
     .home-search-ico { font-size: 18px; }
 
     .nav-panel {
-      position: fixed; inset: 0; z-index: 90; background: #fff; color: #111;
-      padding: calc(env(safe-area-inset-top, 0px) + 12px) 12px 12px;
-      transform: translateY(-102%); transition: transform .25s ease;
+      position: fixed; left: 0; right: 0; bottom: 0; top: auto; z-index: 90; background: #fff; color: #111;
+      max-height: 58vh; overflow-y: auto; border-radius: 22px 22px 0 0; box-shadow: 0 -6px 24px rgba(0,0,0,.25);
+      padding: 10px 12px calc(env(safe-area-inset-bottom, 0px) + 14px);
+      transform: translateY(105%); transition: transform .25s ease;
     }
+    .nav-panel::before { content: ""; display: block; width: 44px; height: 5px; border-radius: 3px; background: #cbd5e1; margin: 0 auto 10px; }
     .nav-panel.visible { transform: none; }
+    .nav-results { max-height: 36vh; overflow-y: auto; }
+    body:has(.nav-panel.visible) .home-sheet,
+    body:has(.nav-panel.visible) .btn-add,
+    body:has(.nav-panel.visible) #speedometer.speedometer { display: none !important; }
     .nav-panel .nav-search-row { display: flex; align-items: center; gap: 8px; }
     .nav-back {
       width: 44px; height: 44px; border: none; background: none; color: #111; font-size: 34px; cursor: pointer; line-height: 1;
