@@ -128,6 +128,10 @@
     .route-maneuver { font-size: 12px; color: #fde68a; font-weight: 700; margin-top: 2px; }
     .route-dest { font-size: 11px; color: #a7f3d0; margin-top: 2px; max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .route-alt-row { display: flex; gap: 6px; flex-wrap: wrap; }
+    .btn-route-test {
+      width: 100%; background: #fcd34d; color: #111; border: none; border-radius: 10px;
+      padding: 7px 10px; font-size: 13px; font-weight: 800; cursor: pointer;
+    }
     .btn-alt {
       background: rgba(15, 23, 42, 0.75); color: #d1fae5; border: 1px solid rgba(167, 243, 208, 0.4);
       padding: 4px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; cursor: pointer;
@@ -649,12 +653,10 @@
           <div id="routeManeuver" class="route-maneuver">Следвайте маршрута</div>
           <div id="routeDest" class="route-dest">Избран маршрут</div>
         </div>
-        <div style="display:flex;gap:6px;flex-shrink:0">
-          <button id="btnRouteTest" class="btn-clear-route" onclick="toggleRouteTest()">🧪 Тест</button>
-          <button class="btn-clear-route" onclick="clearRoute()">✕ Спри</button>
-        </div>
+        <button class="btn-clear-route" onclick="clearRoute()">✕ Спри</button>
       </div>
       <div id="routeAltRow" class="route-alt-row"></div>
+      <button id="btnRouteTest" class="btn-route-test" onclick="toggleRouteTest()">🧪 Тест по маршрута</button>
     </div>
 
     <div id="avgSpeedBar" class="avg-speed-bar">
