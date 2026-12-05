@@ -484,6 +484,7 @@
       display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 60;
       box-shadow: 0 2px 10px rgba(0,0,0,.35);
     }
+    #speedometer.speedometer.overspeed { border-color: #ef4444 !important; background: rgba(127, 29, 29, 0.95) !important; }
     .btn-add {
       position: fixed; right: 14px; bottom: calc(env(safe-area-inset-bottom, 0px) + 128px);
       width: 70px; height: 70px; border-radius: 18px; border: none; background: #fcd34d; color: #111;
@@ -565,6 +566,26 @@
       width: 76px; height: 76px; border-radius: 50%; background: #f1f3f6; display: flex; align-items: center; justify-content: center; font-size: 34px;
     }
     .sheet-tall { max-height: 90vh; }
+    .near-sub { font-size: 13px; color: #6b7280; margin: -6px 0 12px; }
+    .near-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+    .near-stat { background: #f1f3f6; border-radius: 14px; padding: 10px 6px; text-align: center; color: #111; }
+    .near-stat.zone { background: #fef3c7; }
+    .near-stat b { display: block; font-size: 22px; font-weight: 800; }
+    .near-stat span { font-size: 11px; color: #4b5563; }
+    .near-list { display: flex; flex-direction: column; }
+    .near-item {
+      display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: none; border: none;
+      border-bottom: 1px solid #e5e7eb; padding: 12px 4px; cursor: pointer; color: #111;
+    }
+    .near-badge {
+      min-width: 46px; height: 46px; border-radius: 50%; border: 4px solid #dc2626; background: #fff;
+      display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 15px; color: #111;
+    }
+    .near-badge.plain { border-color: #cbd5e1; font-size: 20px; }
+    .near-text { flex: 1; min-width: 0; }
+    .near-title { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .near-meta { font-size: 13px; color: #6b7280; }
+    .near-dist { font-size: 13px; font-weight: 700; color: #1d4ed8; white-space: nowrap; }
     .sim-controls.visible {
       position: fixed !important; top: calc(env(safe-area-inset-top, 0px) + 58px) !important;
       left: 80px !important; right: 84px !important; bottom: auto !important; z-index: 80 !important;
@@ -665,6 +686,7 @@
 
   <div class="right-stack">
     <button class="round-btn" onclick="openSheet('voiceSheet')" aria-label="Глас и звук">🔊</button>
+    <button class="round-btn" onclick="openNearSheet()" aria-label="Камери наблизо">📋</button>
     <button class="round-btn" onclick="recenterMap()" aria-label="Следи">🎯</button>
     <button class="round-btn" onclick="toggle3D()" aria-label="3D">🧊</button>
   </div>
@@ -716,6 +738,18 @@
       <button class="report-cell" onclick="closeSheets(); openAddModal()"><span class="rc-ico">📷</span>Камера</button>
       <button class="report-cell" onclick="closeSheets(); openAddModal()"><span class="rc-ico">📍</span>Друго</button>
     </div>
+  </div>
+
+  <div id="nearSheet" class="sheet sheet-tall">
+    <div class="sheet-grab"></div>
+    <div class="sheet-head"><span>Камери наблизо</span><button class="sheet-close" onclick="closeSheets()" aria-label="Затвори">✕</button></div>
+    <div class="near-sub" id="nearSub"></div>
+    <div class="near-stats">
+      <div class="near-stat"><b id="nearStatFixed">0</b><span>стационарни камери</span></div>
+      <div class="near-stat zone"><b id="nearStatSection">0</b><span>средна скорост</span></div>
+      <div class="near-stat"><b id="nearStatEvent">0</b><span>събития</span></div>
+    </div>
+    <div id="nearList" class="near-list"></div>
   </div>
 
   <div id="homeSheet" class="home-sheet">
@@ -1506,21 +1540,26 @@
       return near ? roadLimitCache.val : null;
     }
 
-    // резерв, когато няма данни за ограничението: типът път от картата (маркира се като оценка)
+    // резерв, когато няма данни за ограничението: тип път + дали сме в населено място (по сградите на картата)
     function limitFromMapClass(lat, lng) {
       if (!map || typeof map.queryRenderedFeatures !== 'function') return null;
       try {
         const style = map.getStyle();
-        const layers = (style && style.layers || []).filter(l =>
-          l.type === 'line' && l['source-layer'] === 'transportation' && !/rail|path|ferry|aerial|pier|casing|bridge_|tunnel_/i.test(l.id)).map(l => l.id);
-        if (!layers.length) return null;
+        const all = (style && style.layers) || [];
+        const roadLayers = all.filter(l => l.type === 'line' && l['source-layer'] === 'transportation' &&
+          !/rail|path|ferry|aerial|pier|casing|bridge_|tunnel_/i.test(l.id)).map(l => l.id);
+        const bldLayers = all.filter(l => l['source-layer'] === 'building' && (l.type === 'fill' || l.type === 'fill-extrusion')).map(l => l.id);
+        if (!roadLayers.length) return null;
         const p = map.project([lng, lat]);
-        const feats = map.queryRenderedFeatures([[p.x - 8, p.y - 8], [p.x + 8, p.y + 8]], { layers });
+        const feats = map.queryRenderedFeatures([[p.x - 14, p.y - 14], [p.x + 14, p.y + 14]], { layers: roadLayers });
         const cls = feats && feats.length ? feats[0].properties && feats[0].properties.class : null;
         if (!cls) return null;
         if (cls === 'motorway') return 140;
         if (cls === 'trunk') return 120;
-        if (cls === 'primary' || cls === 'secondary' || cls === 'tertiary') return 90;
+        // в България извън населено място е 90, а в населено място е 50
+        const bld = bldLayers.length ? map.queryRenderedFeatures([[p.x - 40, p.y - 40], [p.x + 40, p.y + 40]], { layers: bldLayers }) : [];
+        const urban = bld.length >= 3;
+        if (cls === 'primary' || cls === 'secondary' || cls === 'tertiary') return urban ? 50 : 90;
         if (cls === 'minor' || cls === 'service') return 50;
         return null;
       } catch (e) { return null; }
@@ -3946,12 +3985,17 @@
         } else {
           const annot = limitFromRouteAnnotation(lat, lng);
           const osmL = annot || limitFromOverpass(lat, lng);
-          const mapL = osmL ? null : limitFromMapClass(lat, lng);
-          if (osmL) {
-            updateHudLimitDisplay(osmL, false, !annot && roadLimitCache.est);
+          // ако OSM има точен лимит (с тег maxspeed), той е най-верен
+          const osmTagged = !!annot || (osmL && !roadLimitCache.est);
+          const mapL = osmTagged ? null : limitFromMapClass(lat, lng);
+          if (osmTagged) {
+            updateHudLimitDisplay(osmL, false, false);
           } else if (mapL) {
+            // оценката по карта отчита дали сме в населено място (50 в града, 90 извън него)
             updateHudLimitDisplay(mapL, false, true);
-          } else if (lastSignLimit && getDistanceMeters(lat, lng, lastSignLimit.lat, lastSignLimit.lng) < 400) {
+          } else if (osmL) {
+            updateHudLimitDisplay(osmL, false, true);
+          } else if (lastSignLimit && getDistanceMeters(lat, lng, lastSignLimit.lat, lastSignLimit.lng) < 200) {
             updateHudLimitDisplay(lastSignLimit.v, false);
           } else {
             updateHudLimitDisplay(null, false);
@@ -4196,6 +4240,71 @@
         unlockAudio();
         speakBg('Звуковите сигнали са включени.', true);
       }
+    }
+
+    function openNearSheet() {
+      const here = map && typeof map.getCenter === 'function' ? map.getCenter() : currentPos;
+      const lat = here.lat, lng = here.lng;
+      const RADIUS = 10000;
+      const TYPE_NAME = { police: 'Полиция', hazard: 'Опасност', traffic: 'Задръстване' };
+      const rows = [];
+      for (const cam of cameras) {
+        if (canRoadSnap(cam) && !getRoadSnapped(cam)) continue;   // само потвърдени на пътя
+        const d = getDistanceMeters(lat, lng, cam.lat, cam.lng);
+        if (d > RADIUS) continue;
+        rows.push({ cam, d });
+      }
+      rows.sort((a, b) => a.d - b.d);
+      const cnt = { fixed: 0, section: 0, event: 0 };
+      rows.forEach(r => {
+        if (r.cam.type === 'fixed') cnt.fixed++;
+        else if (r.cam.type === 'section') cnt.section++;
+        else cnt.event++;
+      });
+      document.getElementById('nearStatFixed').textContent = cnt.fixed;
+      document.getElementById('nearStatSection').textContent = cnt.section;
+      document.getElementById('nearStatEvent').textContent = cnt.event;
+      document.getElementById('nearSub').textContent = 'Радиус 10 км около ' + (map && typeof map.getCenter === 'function' ? 'картата' : 'теб') + ' · ' + rows.length + ' общо';
+
+      const list = document.getElementById('nearList');
+      list.textContent = '';
+      if (!rows.length) {
+        const empty = document.createElement('div');
+        empty.className = 'near-meta';
+        empty.style.padding = '12px 4px';
+        empty.textContent = 'Няма камери в радиус 10 км.';
+        list.appendChild(empty);
+      }
+      rows.slice(0, 60).forEach(({ cam, d }) => {
+        const btn = document.createElement('button');
+        btn.className = 'near-item';
+        const badge = document.createElement('div');
+        const isSpeed = cam.type === 'fixed' || cam.type === 'section';
+        badge.className = 'near-badge' + (isSpeed ? '' : ' plain');
+        badge.textContent = isSpeed && cam.limit ? String(cam.limit) : (cam.type === 'police' ? '👮' : cam.type === 'traffic' ? '🚗' : '⚠️');
+        const text = document.createElement('div');
+        text.className = 'near-text';
+        const title = document.createElement('div');
+        title.className = 'near-title';
+        title.textContent = cam.type === 'section' ? 'Средна скорост' : cam.type === 'fixed' ? 'Стационарна камера' : (TYPE_NAME[cam.type] || 'Сигнал');
+        const meta = document.createElement('div');
+        meta.className = 'near-meta';
+        meta.textContent = cam.desc ? String(cam.desc) : (isSpeed && cam.limit ? 'Лимит ' + cam.limit + ' км/ч' : '');
+        text.appendChild(title);
+        text.appendChild(meta);
+        const dist = document.createElement('div');
+        dist.className = 'near-dist';
+        dist.textContent = d < 1000 ? Math.round(d) + ' м' : (d / 1000).toFixed(1).replace('.', ',') + ' км';
+        btn.appendChild(badge);
+        btn.appendChild(text);
+        btn.appendChild(dist);
+        btn.addEventListener('click', () => {
+          closeSheets();
+          if (map) map.easeTo({ center: [cam.lng, cam.lat], zoom: Math.max(map.getZoom(), 15), duration: 600 });
+        });
+        list.appendChild(btn);
+      });
+      openSheet('nearSheet');
     }
 
     function openSheet(id) {
@@ -4712,6 +4821,9 @@
 
       const PAIRS = [
         ['trakia', 'Вакарел', 'Ихтиман'], ['trakia', 'Цалапица', 'Радиново'],
+        ['trakia', 'Крушовица', 'Вакарел'], ['trakia', 'Щърково', 'Цалапица'], ['trakia', 'Радиново', 'Царацово'],
+        ['trakia', 'Царацово', 'Трилистник'], ['trakia', 'Трилистник', 'Опълченец'], ['trakia', 'Опълченец', 'Чирпан'],
+        ['trakia', 'Чирпан', 'Памукчии'],
         ['struma', 'Сандански', 'Дамяница'], ['struma', 'Българчево', 'Покровник'],
         ['hemus', 'Девня', 'Игнатиево'], ['hemus', 'Белокопитово', 'Каспичан'],
         ['maritsa', 'Любимец', 'Момково'], ['maritsa', 'Момково', 'Свиленград'], ['maritsa', 'Харманли', 'Любимец'],
