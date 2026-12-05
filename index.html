@@ -755,7 +755,13 @@
     setTimeout(() => {
       if (!map) return;
       if (!map.loaded()) {
-        showMapFail('Картата не се зарежда. Провери интернета и натисни бутона.');
+        let gl = null;
+        try { const cv = document.createElement('canvas'); gl = cv.getContext('webgl2') || cv.getContext('webgl') || cv.getContext('experimental-webgl'); } catch (e) { gl = null; }
+        if (!gl) {
+          showMapFail('Телефонът няма WebGL, без него картата не се показва. Включи „Използвай хардуерно ускорение“ в настройките на Chrome, или отвори в друг браузър.');
+        } else {
+          showMapFail('Картата не се зарежда. Провери интернета и натисни бутона.');
+        }
       }
     }, 15000);
     setInterval(() => {
