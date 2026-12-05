@@ -630,6 +630,14 @@
       .hud-limit-sign.over { background: #dc2626 !important; border-color: #ffffff !important; }
     .hud-limit-sign.over .hud-limit-val { color: #ffffff !important; }
     .btn-route-start { background: #16a34a; color: #fff; border: none; border-radius: 12px; padding: 10px 16px; font-size: 16px; font-weight: 800; margin-right: 8px; cursor: pointer; }
+      /* лимитът е под кръга на скоростта; търсенето се измества вдясно от него */
+    .hud-limit-sign {
+      top: auto !important;
+      left: 12px !important;
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 8px) !important;
+      width: 56px !important; height: 56px !important;
+    }
+    .home-sheet { left: 80px !important; }
   </style>
 </head>
 <body>
@@ -1613,8 +1621,8 @@
         const feats = map.queryRenderedFeatures([[p.x - 14, p.y - 14], [p.x + 14, p.y + 14]], { layers: roadLayers });
         const cls = feats && feats.length ? feats[0].properties && feats[0].properties.class : null;
         if (!cls) return null;
-        const bld = bldLayers.length ? map.queryRenderedFeatures([[p.x - 40, p.y - 40], [p.x + 40, p.y + 40]], { layers: bldLayers }) : [];
-        return { cls, urban: bld.length >= 3 };
+        const bld = bldLayers.length ? map.queryRenderedFeatures([[p.x - 60, p.y - 60], [p.x + 60, p.y + 60]], { layers: bldLayers }) : [];
+        return { cls, urban: bld.length >= 2 };
       } catch (e) { return null; }
     }
 
