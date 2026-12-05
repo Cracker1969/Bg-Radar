@@ -3040,7 +3040,18 @@
         startNavFromTap(lat, lng, labelStr);
       });
 
-      container.append(titleEl, distEl, btn);
+      const addBtn = document.createElement('button');
+      addBtn.className = 'btn-drive-here';
+      addBtn.style.background = '#fcd34d';
+      addBtn.style.color = '#111';
+      addBtn.style.marginTop = '6px';
+      addBtn.textContent = '➕ Добави камера тук';
+      addBtn.addEventListener('click', () => {
+        closeAllPopups();
+        onPickPoint({ lat, lng });
+      });
+
+      container.append(titleEl, distEl, btn, addBtn);
 
       tapPopup = new maplibregl.Popup({ offset: 12, closeButton: true })
         .setLngLat([lng, lat])
