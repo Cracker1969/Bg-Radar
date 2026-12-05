@@ -567,6 +567,13 @@
       width: 76px; height: 76px; border-radius: 50%; background: #f1f3f6; display: flex; align-items: center; justify-content: center; font-size: 34px;
     }
     .sheet-tall { max-height: 90vh; }
+    .pick-hint {
+      position: fixed; top: calc(env(safe-area-inset-top, 0px) + 60px); left: 50%; transform: translateX(-50%);
+      z-index: 97; display: none; align-items: center; gap: 10px; background: #1d4ed8; color: #fff;
+      border-radius: 22px; padding: 8px 8px 8px 14px; font-size: 13px; box-shadow: 0 4px 14px rgba(0,0,0,.3); white-space: nowrap;
+    }
+    .pick-hint.visible { display: flex; }
+    .pick-hint button { background: #fff; color: #1d4ed8; border: none; border-radius: 16px; padding: 6px 12px; font-weight: 700; cursor: pointer; }
     .near-sub { font-size: 13px; color: #6b7280; margin: -6px 0 12px; }
     .near-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
     .near-stat { background: #f1f3f6; border-radius: 14px; padding: 10px 6px; text-align: center; color: #111; }
@@ -700,6 +707,7 @@
   <div id="fabPanel" class="fab-panel">
     <div class="drawer-head">BG Radar 3D</div>
     <button id="btnNav" class="drawer-item" data-close="1" onclick="toggleNavPanel()">🧭 Накъде?</button>
+    <button class="drawer-item" data-close="1" onclick="startPickPoint()">📌 Добави камера с тап на картата</button>
     <button id="btnGps" class="drawer-item" onclick="toggleGps()">📍 GPS</button>
     <button id="btnSim" class="drawer-item" onclick="toggleSim()">🚗 Тест</button>
     <button id="btnShareLoc" class="drawer-item" onclick="toggleFriendShare()">👥 Приятели: ИЗКЛ</button>
@@ -715,6 +723,11 @@
   </div>
 
   <div id="sheetBackdrop" class="sheet-backdrop" onclick="closeSheets()"></div>
+
+  <div id="pickHint" class="pick-hint">
+    <span>📌 Докосни мястото на камерата или сигнала на картата</span>
+    <button onclick="cancelPick()">Отказ</button>
+  </div>
 
   <div id="voiceSheet" class="sheet">
     <div class="sheet-grab"></div>
@@ -738,6 +751,7 @@
       <button class="report-cell" onclick="closeSheets(); quickReportSignal('hazard', 'Блокирана лента')"><span class="rc-ico">🛑</span>Блокирана лента</button>
       <button class="report-cell" onclick="closeSheets(); openAddModal()"><span class="rc-ico">📷</span>Камера</button>
       <button class="report-cell" onclick="closeSheets(); openAddModal()"><span class="rc-ico">📍</span>Друго</button>
+      <button class="report-cell" onclick="closeSheets(); startPickPoint()"><span class="rc-ico">📌</span>Точка на картата</button>
     </div>
   </div>
 
@@ -795,6 +809,7 @@
         <select id="newPosMode">
           <option value="current">Текуща GPS / Симулирана позиция</option>
           <option value="center">Центъра на картата (мерника)</option>
+          <option value="point" disabled>Точката, която съм докоснал на картата</option>
         </select>
       </div>
       <div class="modal-actions">
@@ -2994,6 +3009,7 @@
     }
 
     function handleMapTap(e) {
+      if (pickArmed) { onPickPoint(e.lngLat); return; }
       const clickedMarker = e.originalEvent?.target?.closest?.('.maplibregl-marker');
       if (clickedMarker) return;
 
@@ -4720,12 +4736,46 @@
       document.getElementById('limitGroup').style.display = showLimit ? 'block' : 'none';
     }
 
+    // добавяне на сигнал/камера с тап върху картата
+    let pickArmed = false, pendingPick = null, pickMarker = null;
+    function startPickPoint() {
+      if (!map) return;
+      pickArmed = true;
+      document.getElementById('pickHint').classList.add('visible');
+    }
+    function cancelPick() {
+      pickArmed = false;
+      document.getElementById('pickHint').classList.remove('visible');
+    }
+    function onPickPoint(lngLat) {
+      cancelPick();
+      clearPick();
+      pendingPick = { lat: Number(lngLat.lat.toFixed(6)), lng: Number(lngLat.lng.toFixed(6)) };
+      try {
+        pickMarker = new maplibregl.Marker({ color: '#1d4ed8' }).setLngLat([pendingPick.lng, pendingPick.lat]).addTo(map);
+      } catch (e) { pickMarker = null; }
+      const opt = document.querySelector('#newPosMode option[value="point"]');
+      if (opt) opt.disabled = false;
+      document.getElementById('newPosMode').value = 'point';
+      openAddModal();
+    }
+    function clearPick() {
+      if (pickMarker) { try { pickMarker.remove(); } catch (e) {} }
+      pickMarker = null;
+      pendingPick = null;
+      const opt = document.querySelector('#newPosMode option[value="point"]');
+      if (opt) opt.disabled = true;
+    }
+
     function openAddModal() {
+      const pm = document.getElementById('newPosMode');
+      if (pm && pm.value === 'point' && !pendingPick) pm.value = 'current';
       toggleLimitField();
       document.getElementById('addModal').classList.add('visible');
     }
 
     function closeAddModal() {
+      clearPick();
       document.getElementById('addModal').classList.remove('visible');
     }
 
@@ -4768,7 +4818,11 @@
 
       let lat = currentPos.lat;
       let lng = currentPos.lng;
-      if (posMode === 'center' && map) {
+      if (posMode === 'point') {
+        if (!pendingPick) { alert('Първо докосни мястото на картата.'); return; }
+        lat = pendingPick.lat;
+        lng = pendingPick.lng;
+      } else if (posMode === 'center' && map) {
         const c = map.getCenter();
         lat = c.lat;
         lng = c.lng;
