@@ -58,6 +58,10 @@
       padding: 6px 10px; border-radius: 999px; display: flex; align-items: center; gap: 5px;
       font-size: 12px; font-weight: 700; color: #f8fafc; box-shadow: 0 4px 15px rgba(0,0,0,0.45);
     }
+    .pill-collapsible { cursor: pointer; user-select: none; }
+    .pill-chevron { font-size: 12px; color: #94a3b8; margin-left: 2px; }
+    .top-bar.collapsed .pill-detail { display: none !important; }
+    .top-bar.collapsed .pill-chevron { transform: rotate(-90deg); display: inline-block; }
     .btn-osm-refresh {
       background: #1e293b; color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.5);
       border-radius: 999px; padding: 2px 7px; font-size: 10px; font-weight: 800; cursor: pointer;
@@ -123,6 +127,10 @@
       box-shadow: 0 6px 20px rgba(0,0,0,0.45);
     }
     .route-info-bar.visible { display: flex; }
+    .route-head { cursor: pointer; user-select: none; }
+    .route-chevron { font-size: 12px; color: #a7f3d0; display: inline-block; margin-left: 4px; }
+    .route-info-bar.collapsed .route-detail { display: none !important; }
+    .route-info-bar.collapsed .route-chevron { transform: rotate(-90deg); }
     .route-top-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .route-stats { font-size: 13px; font-weight: 800; color: #ecfdf5; }
     .route-maneuver { font-size: 12px; color: #fde68a; font-weight: 700; margin-top: 2px; }
@@ -623,13 +631,16 @@
 </head>
 <body>
 
-  <div class="top-bar">
-    <div class="pill">
+  <div class="top-bar collapsed">
+    <div class="pill pill-collapsible" id="topPill" onclick="toggleTopPill(event)">
       📡 BG Radar 3D <span id="camCount" style="color:#38bdf8;"></span>
-      <span id="liveStatus" style="font-size:10px; color:#34d399;"></span>
-      <span id="osmStatus" style="font-size:10px; color:#94a3b8;"></span>
-      <span id="gpsStatus" style="font-size:10px; color:#fbbf24;"></span>
-      <button type="button" class="btn-osm-refresh" onclick="forceRefreshOsmCameras()" title="Обнови OSM камерите">🔄 OSM</button>
+      <span class="pill-detail" style="display:contents;">
+        <span id="liveStatus" style="font-size:10px; color:#34d399;"></span>
+        <span id="osmStatus" style="font-size:10px; color:#94a3b8;"></span>
+        <span id="gpsStatus" style="font-size:10px; color:#fbbf24;"></span>
+        <button type="button" class="btn-osm-refresh" onclick="forceRefreshOsmCameras()" title="Обнови OSM камерите">🔄 OSM</button>
+      </span>
+      <span class="pill-chevron" aria-hidden="true">▾</span>
     </div>
   </div>
 
@@ -646,17 +657,22 @@
   </div>
 
   <div id="overlayStack">
-    <div id="routeInfoBar" class="route-info-bar">
+    <div id="routeInfoBar" class="route-info-bar collapsed">
       <div class="route-top-row">
-        <div>
+        <div class="route-head" onclick="toggleRouteBar(event)">
           <div id="routeStats" class="route-stats">0 км • 0 мин</div>
+          <span class="route-chevron" aria-hidden="true">▾</span>
           <div id="routeManeuver" class="route-maneuver">Следвайте маршрута</div>
-          <div id="routeDest" class="route-dest">Избран маршрут</div>
+          <div class="route-detail">
+            <div id="routeDest" class="route-dest">Избран маршрут</div>
+          </div>
         </div>
         <button class="btn-clear-route" onclick="clearRoute()">✕ Спри</button>
       </div>
-      <div id="routeAltRow" class="route-alt-row"></div>
-      <button id="btnRouteTest" class="btn-route-test" onclick="toggleRouteTest()">🧪 Тест по маршрута</button>
+      <div class="route-detail">
+        <div id="routeAltRow" class="route-alt-row"></div>
+        <button id="btnRouteTest" class="btn-route-test" onclick="toggleRouteTest()">🧪 Тест по маршрута</button>
+      </div>
     </div>
 
     <div id="avgSpeedBar" class="avg-speed-bar">
@@ -2358,6 +2374,13 @@
 
     function getCleanDbUrl() {
       return (FIREBASE_DB_URL || '').trim().replace(/\/+$/, '');
+    }
+
+    // Падащ горен банер: свит по подразбиране, за да не закрива бутоните
+    function toggleTopPill(ev) {
+      if (ev && ev.target && ev.target.closest && ev.target.closest('.btn-osm-refresh')) return;
+      const bar = document.querySelector('.top-bar');
+      if (bar) bar.classList.toggle('collapsed');
     }
 
     function updateLiveStatusBadge(modeText, color = '#34d399') {
@@ -4220,6 +4243,12 @@
       if (sample) {
         updatePosition(sample.lat, sample.lng, simSpeed, sample.heading, sample.heading);
       }
+    }
+
+    // Падащ зелен банер: свит по подразбиране, за да не закрива бутоните
+    function toggleRouteBar(ev) {
+      const bar = document.getElementById('routeInfoBar');
+      if (bar) bar.classList.toggle('collapsed');
     }
 
     // Тест по избрания маршрут: симулира движение по маршрута до адреса
