@@ -1506,6 +1506,26 @@
       return near ? roadLimitCache.val : null;
     }
 
+    // резерв, когато няма данни за ограничението: типът път от картата (маркира се като оценка)
+    function limitFromMapClass(lat, lng) {
+      if (!map || typeof map.queryRenderedFeatures !== 'function') return null;
+      try {
+        const style = map.getStyle();
+        const layers = (style && style.layers || []).filter(l =>
+          l.type === 'line' && l['source-layer'] === 'transportation' && !/rail|path|ferry|aerial|pier|casing|bridge_|tunnel_/i.test(l.id)).map(l => l.id);
+        if (!layers.length) return null;
+        const p = map.project([lng, lat]);
+        const feats = map.queryRenderedFeatures([[p.x - 8, p.y - 8], [p.x + 8, p.y + 8]], { layers });
+        const cls = feats && feats.length ? feats[0].properties && feats[0].properties.class : null;
+        if (!cls) return null;
+        if (cls === 'motorway') return 140;
+        if (cls === 'trunk') return 120;
+        if (cls === 'primary' || cls === 'secondary' || cls === 'tertiary') return 90;
+        if (cls === 'minor' || cls === 'service') return 50;
+        return null;
+      } catch (e) { return null; }
+    }
+
     function getCurrentRoadLimit(lat, lng) {
       const a = limitFromRouteAnnotation(lat, lng);
       if (a) return a;
@@ -2749,7 +2769,6 @@
       if (!('speechSynthesis' in window) || !text) { onDone(); return; }
       try {
         unlockAudio();
-        window.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(text);
         utter.lang = 'bg-BG';
         const chosenVoice = pickBgVoice(voiceGender);
@@ -2808,7 +2827,13 @@
         setTimeout(pumpSpeech, 150);
       };
       speechCurrent = { item: it, done };
-      tm = setTimeout(done, 3500 + words * 650);   // предпазител, ако onend не дойде
+      const started = Date.now();
+      const watch = () => {   // предпазител: ако onend не дойде, чакаме докато двигателят спре да говори
+        const talking = 'speechSynthesis' in window && window.speechSynthesis.speaking;
+        if (talking && Date.now() - started < 20000) { tm = setTimeout(watch, 400); return; }
+        done();
+      };
+      tm = setTimeout(watch, 3500 + words * 650);
       playSpeechItem(it, done);
     }
 
@@ -3920,9 +3945,12 @@
           updateHudLimitDisplay(null, true);
         } else {
           const annot = limitFromRouteAnnotation(lat, lng);
-          const rl = annot || limitFromOverpass(lat, lng);
-          if (rl) {
-            updateHudLimitDisplay(rl, false, !annot && roadLimitCache.est);
+          const osmL = annot || limitFromOverpass(lat, lng);
+          const mapL = osmL ? null : limitFromMapClass(lat, lng);
+          if (osmL) {
+            updateHudLimitDisplay(osmL, false, !annot && roadLimitCache.est);
+          } else if (mapL) {
+            updateHudLimitDisplay(mapL, false, true);
           } else if (lastSignLimit && getDistanceMeters(lat, lng, lastSignLimit.lat, lastSignLimit.lng) < 400) {
             updateHudLimitDisplay(lastSignLimit.v, false);
           } else {
@@ -3942,11 +3970,14 @@
 
       speedBox.classList.toggle('overspeed', isOverspeed);
 
-      if (isOverspeed && soundEnabled) {
+      if (isOverspeed && soundEnabled && Date.now() - lastOverspeedSpeakT > 20000) {
+        lastOverspeedSpeakT = Date.now();
         playBeep(true);
+        speakBg('Намали скоростта, превишаваш лимита.');
       }
     }
 
+    let lastOverspeedSpeakT = 0;
     function toggleGps(silent = false) {
       const btn = document.getElementById('btnGps');
       if (gpsWatchId !== null) {
