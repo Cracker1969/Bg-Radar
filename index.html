@@ -655,7 +655,7 @@
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').catch(() => {});
+        if (localStorage.getItem('bgr_nosw') !== '1') navigator.serviceWorker.register('./sw.js').catch(() => {});
       });
     }
 
@@ -723,9 +723,13 @@
         t.id = 'mapFailText';
         const b = document.createElement('button');
         b.textContent = '🔄 Презареди картата';
+        const b2 = document.createElement('button');
+        b2.textContent = 'Включи пак офлайн режима';
+        b2.style.cssText = 'margin-top:8px;padding:6px 12px;border-radius:10px;border:1px solid #64748b;background:transparent;color:#cbd5e1;font-size:12px;';
+        b2.onclick = () => { try { localStorage.removeItem('bgr_nosw'); } catch (e) {} location.reload(); };
         b.style.cssText = 'margin-top:10px;padding:8px 14px;border-radius:10px;border:0;background:#0369a1;color:#fff;font-weight:700;';
         b.onclick = reloadMapFresh;
-        bx.append(t, b);
+        bx.append(t, b, b2);
         document.body.appendChild(bx);
       }
       document.getElementById('mapFailText').textContent = msg;
@@ -733,6 +737,7 @@
     }
     async function reloadMapFresh() {
       // премахваме service worker-а и всички кешове, за да видим дали те блокират картата
+      try { localStorage.setItem('bgr_nosw', '1'); } catch (e) {}
       try {
         if ('serviceWorker' in navigator) {
           const regs = await navigator.serviceWorker.getRegistrations();
