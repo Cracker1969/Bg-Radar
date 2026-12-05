@@ -1530,19 +1530,37 @@
       return null;
     }
 
-    function limitFromOsmElements(els) {
-      let road = null, urban = false;
+    function nearestWayDistance(el, lat, lng) {
+      // без геометрия не можем да сравним разстояние; оставяме първия път (старото поведение)
+      if (!Array.isArray(el.geometry) || el.geometry.length < 2) return 0;
+      let best = Infinity;
+      for (let i = 0; i < el.geometry.length - 1; i++) {
+        const a = el.geometry[i], b = el.geometry[i + 1];
+        const pr = projectPointToSegment(lat, lng, a.lat, a.lon, b.lat, b.lon);
+        if (pr.distMeters < best) best = pr.distMeters;
+      }
+      return best;
+    }
+
+    function limitFromOsmElements(els, lat, lng) {
+      let urban = false;
+      const ways = [];
       for (const el of els) {
         if (el.type === 'area') { urban = true; continue; }
-        if (el.tags && el.tags.highway && !road) road = el.tags;
+        if (el.type === 'way' && el.tags && el.tags.highway) ways.push({ el, d: nearestWayDistance(el, lat, lng) });
       }
+      // взимаме най-близкия път, а не първия попаднал в отговора
+      ways.sort((a, b) => a.d - b.d);
+      const near = ways.find(w => w.d <= 25);
+      const road = near ? near.el.tags : null;
       if (!road) return null;
       const tagged = parseMaxspeedTag(road.maxspeed);
       if (tagged) return { v: tagged, est: false };
       const hw = road.highway;
       if (/^(motorway|motorway_link)$/.test(hw)) return { v: 140, est: true };
       if (/^living_street$/.test(hw)) return { v: 20, est: true };
-      if (urban || /^(residential|service|unclassified_urban)$/.test(hw)) return { v: 50, est: true };
+      if (/^(residential|service)$/.test(hw) || (urban && /^(unclassified|tertiary|tertiary_link)$/.test(hw))) return { v: 30, est: true };
+      if (urban) return { v: 50, est: true };
       if (/^trunk(_link)?$/.test(hw)) return { v: road.expressway === 'yes' ? 120 : 90, est: true };
       if (/^(primary|secondary|tertiary|unclassified|primary_link|secondary_link|tertiary_link)$/.test(hw)) return { v: 90, est: true };
       return null;
@@ -1554,7 +1572,7 @@
       if (!near && !roadLimitBusy && navigator.onLine && now - roadLimitTryT > 3500) {
         roadLimitBusy = true;
         roadLimitTryT = now;
-        const q = `[out:json][timeout:8];way(around:25,${lat.toFixed(6)},${lng.toFixed(6)})["highway"];out tags 4;is_in(${lat.toFixed(6)},${lng.toFixed(6)});area._["landuse"~"residential|commercial|retail|industrial"];out tags 1;`;
+        const q = `[out:json][timeout:8];way(around:25,${lat.toFixed(6)},${lng.toFixed(6)})["highway"];out tags geom 8;is_in(${lat.toFixed(6)},${lng.toFixed(6)});area._["landuse"~"residential|commercial|retail|industrial"];out tags 1;`;
         const endpoints = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
         (async () => {
           for (const ep of endpoints) {
@@ -1567,7 +1585,7 @@
               });
               if (!r.ok) continue;
               const d = await r.json();
-              const res = limitFromOsmElements(d.elements || []);
+              const res = limitFromOsmElements(d.elements || [], lat, lng);
               roadLimitCache = { lat, lng, val: res ? res.v : null, est: res ? res.est : false, t: Date.now() };
               return;
             } catch (e) {}
@@ -4050,16 +4068,22 @@
           // ако OSM има точен лимит (с тег maxspeed), той е най-верен
           const osmTagged = !!annot || (osmL && !roadLimitCache.est);
           const mapL = osmTagged ? null : limitFromMapClass(lat, lng);
-          if (osmTagged) {
-            let v = osmL;
+          // в населено място (плътна застройка) ограничението е най-много 50, освен на магистрала или трасе
+          const capUrban = (v, est) => {
             const info = mapRoadInfo(lat, lng);
-            if (info && info.urban && v > 50 && info.cls !== 'motorway' && info.cls !== 'trunk') v = 50;
-            updateHudLimitDisplay(v, false, false);
+            if (info && info.urban && v > 50 && info.cls !== 'motorway' && info.cls !== 'trunk') return { v: 50, est };
+            return { v, est };
+          };
+          if (osmTagged) {
+            const c = capUrban(osmL, false);
+            updateHudLimitDisplay(c.v, false, c.est);
           } else if (mapL) {
             // оценката по карта отчита дали сме в населено място (50 в града, 90 извън него)
-            updateHudLimitDisplay(mapL, false, true);
+            const c = capUrban(mapL, true);
+            updateHudLimitDisplay(c.v, false, c.est);
           } else if (osmL) {
-            updateHudLimitDisplay(osmL, false, true);
+            const c = capUrban(osmL, true);
+            updateHudLimitDisplay(c.v, false, c.est);
           } else if (lastSignLimit && getDistanceMeters(lat, lng, lastSignLimit.lat, lastSignLimit.lng) < 200) {
             updateHudLimitDisplay(lastSignLimit.v, false);
           } else {
