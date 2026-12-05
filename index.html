@@ -627,6 +627,9 @@
     .fab-panel .drawer-item.danger { color: #dc2626 !important; }
     .fab-toggle.open, .fab-toggle { background: #fff !important; color: #111 !important; border: none !important; }
     body:has(.nav-panel.visible) .fab-toggle, body:has(.nav-panel.visible) .hud-limit-sign, body:has(.nav-panel.visible) .right-stack { display: none !important; }
+      .hud-limit-sign.over { background: #dc2626 !important; border-color: #ffffff !important; }
+    .hud-limit-sign.over .hud-limit-val { color: #ffffff !important; }
+    .btn-route-start { background: #16a34a; color: #fff; border: none; border-radius: 12px; padding: 10px 16px; font-size: 16px; font-weight: 800; margin-right: 8px; cursor: pointer; }
   </style>
 </head>
 <body>
@@ -671,6 +674,7 @@
       </div>
       <div class="route-detail">
         <div id="routeAltRow" class="route-alt-row"></div>
+        <button id="btnRouteStart" class="btn-route-start" onclick="startRouteNow()" style="display:none">▶ Старт</button>
         <button id="btnRouteTest" class="btn-route-test" onclick="toggleRouteTest()">🧪 Тест по маршрута</button>
       </div>
     </div>
@@ -689,7 +693,7 @@
         <div id="alertTitle" class="alert-title">КАМЕРА ЗА СКОРОСТ</div>
         <div id="alertDesc" class="alert-desc">Стационарна камера напред</div>
       </div>
-      <div class="alert-dist"><span id="alertMeters">450</span><span>метра</span></div>
+      <div class="alert-dist"><span id="alertMeters">450</span><span>до камерата</span></div>
     </div>
 
     <div id="simControls" class="sim-controls">
@@ -3111,6 +3115,48 @@
         .addTo(map);
     }
 
+    const MAP_STYLES = [
+      'https://tiles.openfreemap.org/styles/liberty',
+      'https://tiles.openfreemap.org/styles/bright',
+      'https://tiles.openfreemap.org/styles/positron',
+      'https://demotiles.maplibre.org/style.json'
+    ];
+
+    let currentStyleIdx = 0;
+    let styleFallbackTimer = null;
+
+    function applyMapStyle(mapInstance, idx) {
+      if (!mapInstance) return;
+      const safeIdx = ((idx % MAP_STYLES.length) + MAP_STYLES.length) % MAP_STYLES.length;
+      currentStyleIdx = safeIdx;
+      mapInstance.setStyle(MAP_STYLES[safeIdx]);
+
+      clearTimeout(styleFallbackTimer);
+      styleFallbackTimer = setTimeout(() => {
+        if (!mapInstance.isStyleLoaded() && currentStyleIdx < MAP_STYLES.length - 1) {
+          applyMapStyle(mapInstance, currentStyleIdx + 1);
+        }
+      }, 6000);
+    }
+
+    function attachWebViewMapFallback(mapInstance) {
+      if (!mapInstance) return;
+
+      mapInstance.on('load', () => {
+        clearTimeout(styleFallbackTimer);
+      });
+
+      mapInstance.on('error', (e) => {
+        const errMsg = e && e.error && e.error.message ? String(e.error.message) : '';
+        const looksLikeStyleOrTileError =
+          /style|tile|fetch|network|cors|403|404|500|502|503/i.test(errMsg) || !mapInstance.isStyleLoaded();
+
+        if (looksLikeStyleOrTileError && currentStyleIdx < MAP_STYLES.length - 1) {
+          applyMapStyle(mapInstance, currentStyleIdx + 1);
+        }
+      });
+    }
+
     function initMap() {
       syncViewportHeight();
       applyThemeMode(true);
@@ -3132,7 +3178,7 @@
 
       map = new maplibregl.Map({
         container: 'map',
-        style: 'https://tiles.openfreemap.org/styles/liberty',
+        style: MAP_STYLES[currentStyleIdx],
         center: [currentPos.lng, currentPos.lat],
         zoom: 16.5,
         pitch: 58,
@@ -3144,6 +3190,7 @@
         maxTileCacheSize: 60
       });
 
+      attachWebViewMapFallback(map);
       map.on('dragstart', () => {
         setFollowMode(false);
         closeAllPopups();
@@ -3436,10 +3483,13 @@
         if (cam.lat < s0 - 0.003 || cam.lat > n0 + 0.003 || cam.lng < w0 - 0.004 || cam.lng > e0 + 0.004) continue;
         vis.push(cam);
       }
-      if (vis.length > MAX_CAM_MARKERS) {
+      // при отдалечаване показваме повече камери (цяла България), иначе ограничаваме бройката
+      const zoomNow = map.getZoom();
+      const capNow = zoomNow < 9 ? 400 : (zoomNow < 11 ? 250 : MAX_CAM_MARKERS);
+      if (vis.length > capNow) {
         vis.forEach(c => { c._d = (c.lat - ctr.lat) * (c.lat - ctr.lat) + (c.lng - ctr.lng) * (c.lng - ctr.lng); });
         vis.sort((x, y) => x._d - y._d);
-        vis = vis.slice(0, MAX_CAM_MARKERS);
+        vis = vis.slice(0, capNow);
       }
 
       const keep = new Set();
@@ -3447,12 +3497,14 @@
         keep.add(cam.id);
         const effPos = getEffectiveCamCoords(cam);
         // стационарни/секционни камери се показват само когато са залепени към пътя
-        if (canRoadSnap(cam) && !effPos.snapped) {
+        // при отдалечаване привързването към пътя още не работи – показваме позицията от базата (сиво)
+        const unsnapped = canRoadSnap(cam) && !effPos.snapped;
+        if (unsnapped && zoomNow >= 12.5) {
           const old = camMarkerMap.get(cam.id);
           if (old) { old.marker.remove(); camMarkerMap.delete(cam.id); }
           continue;
         }
-        const bad = isBadPos(cam);
+        const bad = isBadPos(cam) || (unsnapped && zoomNow < 12.5);
         const key = `${effPos.lat}|${effPos.lng}|${cam.type}|${cam.limit}|${cam.votes}|${cam.desc || ''}|${bad ? 1 : 0}`;
         const ex = camMarkerMap.get(cam.id);
         if (ex && ex.key === key && !force) continue;
@@ -3884,7 +3936,7 @@
             const farD = currentSpeed >= 95 ? 1500 : (currentSpeed >= 55 ? 800 : 400);
             const nearD = currentSpeed >= 95 ? 500 : (currentSpeed >= 55 ? 250 : 130);
             const spoken = spokenManeuver(st);
-            if (announceStage.stage < 3 && nextStepDist <= 40) {
+            if (routeStarted && announceStage.stage < 3 && nextStepDist <= 40) {
               announceStage.stage = 3;
               announcedStepIdx = nextIdx;
               speakBg(`Сега, ${spoken}.`, true);
@@ -3895,11 +3947,11 @@
                 const dStepToAfter = getDistanceMeters(st.maneuver.location[1], st.maneuver.location[0], afterLoc[1], afterLoc[0]);
                 speakBg(`След това ${spokenManeuver(afterSt)}, след ${spokenDistance(dStepToAfter)}.`);
               }
-            } else if (announceStage.stage < 2 && nextStepDist <= nearD && nextStepDist > 40) {
+            } else if (routeStarted && announceStage.stage < 2 && nextStepDist <= nearD && nextStepDist > 40) {
               announceStage.stage = 2;
               announcedStepIdx = nextIdx;
               speakBg(`След ${spokenDistance(nextStepDist)}, ${spoken}.`, true);
-            } else if (announceStage.stage < 1 && nextStepDist <= farD && nextStepDist > nearD) {
+            } else if (routeStarted && announceStage.stage < 1 && nextStepDist <= farD && nextStepDist > nearD) {
               announceStage.stage = 1;
               announcedStepIdx = nextIdx;
               speakBg(`След ${spokenDistance(nextStepDist)}, ${spoken}.`, true);
@@ -4102,6 +4154,7 @@
       }
 
       speedBox.classList.toggle('overspeed', isOverspeed);
+      { const hs = document.getElementById('hudLimitSign'); if (hs) hs.classList.toggle('over', isOverspeed); }
 
       if (isOverspeed && soundEnabled && Date.now() - lastOverspeedSpeakT > 20000) {
         lastOverspeedSpeakT = Date.now();
@@ -4286,6 +4339,16 @@
 
     // Тест по избрания маршрут: симулира движение по маршрута до адреса
     let routeTestActive = false;
+    let routeStarted = false;
+    function refreshRouteStartBtn() {
+      const b = document.getElementById('btnRouteStart');
+      if (b) b.style.display = (activeDest && !routeStarted && !routeTestActive) ? '' : 'none';
+    }
+    function startRouteNow() {
+      routeStarted = true;
+      refreshRouteStartBtn();
+      speakBg('Навигацията започна.', true);
+    }
     function toggleRouteTest() {
       if (simInterval || simStarting) { toggleSim(); return; }
       if (!activeDest || !Array.isArray(activeRouteCoords) || activeRouteCoords.length < 2) {
@@ -4294,6 +4357,8 @@
       }
       if (gpsWatchId !== null) toggleGps();
       routeTestActive = true;
+      routeStarted = true;
+      refreshRouteStartBtn();
       setGpsStatus('• Тест по маршрута');
       unlockAudio();
       document.getElementById('btnSim').classList.add('active');
@@ -4735,6 +4800,7 @@
         const spokenName = route.spokenLabel || 'избрания маршрут';
         speakBg(`Маршрутът е зададен по ${spokenName}, ${km.replace('.', ',')} километра.`, true);
       }
+      refreshRouteStartBtn();
     }
 
     async function startNavigation(destLat, destLng, label) {
@@ -4743,6 +4809,8 @@
         if (!goOn) return;
       }
       activeDest = { lat: destLat, lng: destLng, label };
+      routeStarted = false;
+      refreshRouteStartBtn();
       document.getElementById('navPanel').classList.remove('visible');
       document.getElementById('btnNav').classList.remove('active');
       document.getElementById('routeInfoBar').classList.add('visible');
@@ -4821,6 +4889,7 @@
 
     function clearRoute() {
       if (routeTestActive && (simInterval || simStarting)) toggleSim();
+      routeStarted = false;
       activeDest = null;
       availableRoutes = [];
       selectedRouteIdx = 0;
@@ -4833,6 +4902,7 @@
       isRerouting = false;
       document.getElementById('routeInfoBar').classList.remove('visible');
       document.getElementById('routeAltRow').innerHTML = '';
+      refreshRouteStartBtn();
       syncSimControlsOffset();
       setRouteGeoJson(null);
       if (destMarker) {
@@ -4845,7 +4915,7 @@
       clearRoute();
       document.getElementById('routeInfoBar').classList.add('visible');
       document.getElementById('routeStats').textContent = msg;
-      document.getElementById('routeManeuver').textContent = 'Опитайте пак или изберете друга точка';
+      document.getElementById('routeManeuver').textContent = 'Провери интернета и опитай пак. Може и друга точка.';
       document.getElementById('routeDest').textContent = '';
     }
 
