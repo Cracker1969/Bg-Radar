@@ -1881,7 +1881,7 @@
       }
       if (changed) {
         try { localStorage.setItem(ROAD_SNAP_KEY, JSON.stringify(roadSnapMap)); } catch (e) {}
-        renderCameras();
+        renderCameras(true);
       }
     }
 
@@ -1927,11 +1927,11 @@
               // координатите са твърде далеч от всеки път (напр. в морето) – неточна позиция
               roadSnapMap[cand.id] = { bad: true, o1: cand.lat, o2: cand.lng };
               try { localStorage.setItem(ROAD_SNAP_KEY, JSON.stringify(roadSnapMap)); } catch (e) {}
-              renderCameras();
+              renderCameras(true);
             } else if (wp && Array.isArray(wp.location) && typeof wp.distance === 'number') {
               roadSnapMap[cand.id] = { a: +wp.location[1].toFixed(6), b: +wp.location[0].toFixed(6), o1: cand.lat, o2: cand.lng };
               try { localStorage.setItem(ROAD_SNAP_KEY, JSON.stringify(roadSnapMap)); } catch (e) {}
-              renderCameras();
+              renderCameras(true);
             }
           } catch (e) {
             osrmSnapTried.delete(cand.id);
@@ -2399,7 +2399,7 @@
         }
       }
       if (added > 0) {
-        renderCameras();
+        renderCameras(true);
       }
     }
 
