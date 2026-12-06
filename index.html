@@ -650,6 +650,30 @@
     }
     .friend-strip-arrow { font-size: 16px; display: inline-block; transition: transform .4s linear; flex-shrink: 0; }
     .friend-strip-text { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      /* тъмна синя тема: панели, бутони и менюта */
+    :root { --bgr-panel: rgba(15, 23, 42, 0.94); --bgr-panel-2: #1e293b; --bgr-line: rgba(148, 163, 184, 0.22); --bgr-text: #e2e8f0; --bgr-muted: #94a3b8; --bgr-accent: #38bdf8; }
+    .round-btn, .fab-toggle {
+      background: var(--bgr-panel) !important; color: #f8fafc !important;
+      border: 1px solid var(--bgr-line) !important; box-shadow: 0 8px 22px rgba(2, 6, 23, 0.45) !important;
+    }
+    .fab-panel, .sheet, .home-sheet, .route-info-bar, .top-bar .pill, #topPill {
+      background: var(--bgr-panel) !important; color: var(--bgr-text) !important;
+      border: 1px solid var(--bgr-line) !important; box-shadow: 0 10px 28px rgba(2, 6, 23, 0.5) !important;
+    }
+    .drawer-item, .sheet-item {
+      background: var(--bgr-panel-2) !important; color: var(--bgr-text) !important;
+      border: 1px solid transparent !important; border-radius: 14px !important;
+    }
+    .drawer-item:active, .sheet-item:active { background: #334155 !important; }
+    .sheet-head span, .sheet-head { color: #f8fafc !important; }
+    .sheet-close { color: var(--bgr-muted) !important; }
+    .settings-group { color: var(--bgr-muted) !important; }
+    .sheet-grab { background: #475569 !important; }
+    .route-info-bar .route-detail, .route-info-bar .route-head { color: var(--bgr-text) !important; }
+    .btn-route-test { background: #334155 !important; color: #f8fafc !important; border: 1px solid var(--bgr-line) !important; }
+    .limit-fix-btn { background: var(--bgr-panel-2) !important; color: #f8fafc !important; }
+    .friend-strip { background: rgba(15, 23, 42, 0.72) !important; border: 1px solid var(--bgr-line) !important; }
+    .btn-route-start { background: #16a34a !important; box-shadow: 0 4px 12px rgba(22, 163, 74, 0.35); }
   </style>
 </head>
 <body>
@@ -1648,17 +1672,20 @@
       return best;
     }
 
+    let lastOsmUrban = false;
     function limitFromOsmElements(els, lat, lng) {
       let urban = false;
       const ways = [];
       for (const el of els) {
         if (el.type === 'area') { urban = true; continue; }
+        if (el.type === 'count') { if (Number(el.tags && el.tags.total) >= 4) urban = true; continue; }
         if (el.type === 'way' && el.tags && el.tags.highway) ways.push({ el, d: nearestWayDistance(el, lat, lng) });
       }
       // взимаме най-близкия път, а не първия попаднал в отговора
       ways.sort((a, b) => a.d - b.d);
       const near = ways.find(w => w.d <= 25);
       const road = near ? near.el.tags : null;
+      lastOsmUrban = urban;
       if (!road) return null;
       const tagged = parseMaxspeedTag(road.maxspeed);
       if (tagged) return { v: tagged, est: false };
@@ -1678,7 +1705,7 @@
       if (!near && !roadLimitBusy && navigator.onLine && now - roadLimitTryT > 3500) {
         roadLimitBusy = true;
         roadLimitTryT = now;
-        const q = `[out:json][timeout:8];way(around:25,${lat.toFixed(6)},${lng.toFixed(6)})["highway"];out tags geom 8;is_in(${lat.toFixed(6)},${lng.toFixed(6)});area._["landuse"~"residential|commercial|retail|industrial"];out tags 1;`;
+        const q = `[out:json][timeout:8];way(around:25,${lat.toFixed(6)},${lng.toFixed(6)})["highway"];out tags geom 8;is_in(${lat.toFixed(6)},${lng.toFixed(6)});area._["landuse"~"residential|commercial|retail|industrial"];out tags 1;way(around:45,${lat.toFixed(6)},${lng.toFixed(6)})["building"];out count;`;
         const endpoints = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
         (async () => {
           for (const ep of endpoints) {
@@ -1692,7 +1719,7 @@
               if (!r.ok) continue;
               const d = await r.json();
               const res = limitFromOsmElements(d.elements || [], lat, lng);
-              roadLimitCache = { lat, lng, val: res ? res.v : null, est: res ? res.est : false, t: Date.now() };
+              roadLimitCache = { lat, lng, val: res ? res.v : null, est: res ? res.est : false, urb: lastOsmUrban, t: Date.now() };
               return;
             } catch (e) {}
           }
@@ -4282,11 +4309,12 @@
           const osmL = annot || limitFromOverpass(lat, lng);
           // ако OSM има точен лимит (с тег maxspeed), той е най-верен
           const osmTagged = !!annot || (osmL && !roadLimitCache.est);
-          const mapL = osmTagged ? null : limitFromMapClass(lat, lng);
+          const osmUrban = !annot && !!roadLimitCache.urb && Date.now() - roadLimitCache.t < 20000;
+          const mapL = (osmTagged || osmUrban) ? null : limitFromMapClass(lat, lng);
           // в населено място (плътна застройка) ограничението е най-много 50, освен на магистрала или трасе
           const capUrban = (v, est) => {
             const info = mapRoadInfo(lat, lng);
-            if (info && info.urban && v > 50 && info.cls !== 'motorway' && info.cls !== 'trunk') return { v: 50, est };
+            if ((info && info.urban || osmUrban) && v > 50 && info.cls !== 'motorway' && info.cls !== 'trunk') return { v: 50, est };
             return { v, est };
           };
           if (osmTagged) {
