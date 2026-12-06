@@ -2482,6 +2482,19 @@
       btn.textContent = active ? '🗗 Изход' : '⛶ Цял екран';
     }
 
+    // при първото докосване на екрана влиза на цял екран (браузърът не позволява без докосване)
+    (function autoFullscreenOnFirstTap() {
+      const go = () => {
+        document.removeEventListener('pointerdown', go, true);
+        if (!isFullscreenActive()) {
+          const el = document.documentElement;
+          const req = el.requestFullscreen ? el.requestFullscreen() : (el.webkitRequestFullscreen ? el.webkitRequestFullscreen() : null);
+          if (req && req.catch) req.catch(() => {});
+        }
+      };
+      document.addEventListener('pointerdown', go, true);
+    })();
+
     async function toggleFullscreen() {
       try {
         if (!isFullscreenActive()) {
