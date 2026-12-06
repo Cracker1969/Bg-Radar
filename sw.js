@@ -1,5 +1,5 @@
 // BG Radar 3D – service worker (офлайн приложение + кеш на картата)
-const VER = 'v33';
+const VER = 'v34';
 const SHELL = 'bgr-shell-' + VER;
 const TILES = 'bgr-tiles-v1';          // не се трие при нова версия
 const MAX_TILE_ENTRIES = 9000;
