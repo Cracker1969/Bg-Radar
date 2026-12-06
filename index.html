@@ -3285,10 +3285,14 @@
 
       clearTimeout(styleFallbackTimer);
       styleFallbackTimer = setTimeout(() => {
-        if (!mapInstance.isStyleLoaded() && currentStyleIdx < MAP_STYLES.length - 1) {
+        if (mapInstance.isStyleLoaded()) return;
+        if (currentStyleIdx < MAP_STYLES.length - 1) {
           applyMapStyle(mapInstance, currentStyleIdx + 1);
+        } else {
+          // резервната карта няма градове; връщаме основната след малко
+          styleFallbackTimer = setTimeout(() => applyMapStyle(mapInstance, 0), 60000);
         }
-      }, 6000);
+      }, 20000);
     }
 
     function attachWebViewMapFallback(mapInstance) {
