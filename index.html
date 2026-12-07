@@ -719,6 +719,26 @@
     @media (orientation: landscape) {
       .route-info-bar { top: 10px !important; left: 100px !important; right: 96px !important; }
     }
+      /* банерът е фиксиран: портрет – между скоростомера и бутона ⚠️, над лентата с приятеля; пейзаж – горе вляво */
+    .route-info-bar {
+      position: fixed !important; z-index: 55 !important; box-sizing: border-box !important;
+      top: auto !important; bottom: calc(env(safe-area-inset-bottom, 0px) + 104px) !important;
+      left: 112px !important; right: 86px !important; width: auto !important; max-width: none !important;
+      transform: none !important; margin: 0 !important; padding: 6px 8px !important; border-radius: 14px !important;
+      background: rgba(15, 23, 42, 0.62) !important; border: 1px solid rgba(148, 163, 184, 0.2) !important;
+      overflow: hidden !important;
+    }
+    .route-info-bar.collapsed .route-head { flex-direction: column !important; align-items: flex-start !important; gap: 0 !important; }
+    .route-info-bar .route-stats { font-size: 12px !important; }
+    .route-info-bar .route-maneuver { font-size: 11px !important; }
+    .route-info-bar .btn-clear-route { font-size: 0 !important; padding: 6px 9px !important; border-radius: 12px !important; }
+    .route-info-bar .btn-clear-route::before { content: '✕'; font-size: 14px; }
+    @media (orientation: landscape) {
+      .route-info-bar { top: 10px !important; bottom: auto !important; left: 100px !important; right: 96px !important; }
+      .route-info-bar .route-head { flex-direction: row !important; }
+      .route-info-bar .btn-clear-route { font-size: 13px !important; }
+      .route-info-bar .btn-clear-route::before { content: none; }
+    }
   </style>
 </head>
 <body>
