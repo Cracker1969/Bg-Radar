@@ -734,7 +734,7 @@
     .route-info-bar .btn-clear-route { font-size: 0 !important; padding: 6px 9px !important; border-radius: 12px !important; }
     .route-info-bar .btn-clear-route::before { content: '✕'; font-size: 14px; }
     @media (orientation: landscape) {
-      .route-info-bar { top: 10px !important; bottom: auto !important; left: 100px !important; right: 96px !important; }
+      .route-info-bar { top: auto !important; bottom: calc(env(safe-area-inset-bottom, 0px) + 104px) !important; left: 128px !important; right: 128px !important; }
       .route-info-bar .route-head { flex-direction: row !important; }
       .route-info-bar .btn-clear-route { font-size: 13px !important; }
       .route-info-bar .btn-clear-route::before { content: none; }
