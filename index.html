@@ -1658,7 +1658,49 @@
     let announceStage = { idx: -1, stage: 0 };
     let roadLimitCache = { lat: 0, lng: 0, val: null, t: 0 }, roadLimitBusy = false, roadLimitTryT = 0;
     let lastSignLimit = null;
-    const ORD_BG = ['първия', 'втория', 'третия', 'четвъртия', 'петия', 'шестия', 'седмия', 'осмия', 'деветия', 'десетия'];
+
+    // ---- Законови ограничения по ЗДвП (limits-bg.json): градове, магистрали, I-пътища ----
+    let legalData = null;
+    fetch('./limits-bg.json', { cache: 'no-cache' })
+      .then(r => r.json()).then(j => { legalData = j; }).catch(() => {});
+
+    function distToPolylineM(lat, lng, coords) {
+      // coords са [lat, lon]; проекция в метри около точката
+      const k = Math.cos(lat * Math.PI / 180);
+      let best = Infinity;
+      for (let i = 0; i < coords.length - 1; i++) {
+        const ax = (coords[i][1] - lng) * k * 111320, ay = (coords[i][0] - lat) * 110540;
+        const bx = (coords[i + 1][1] - lng) * k * 111320, by = (coords[i + 1][0] - lat) * 110540;
+        const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+        const t = len2 > 0 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
+        const d = Math.hypot(ax + t * dx, ay + t * dy);
+        if (d < best) best = d;
+      }
+      return best;
+    }
+
+    function legalLimitAt(lat, lng) {
+      if (!legalData || !Array.isArray(legalData.major_road_corridors_and_cities)) return null;
+      const list = legalData.major_road_corridors_and_cities;
+      // в населено място: 50, освен ако има по-точен знак/тег (тогава се ползва капът в capUrban)
+      for (const c of list) {
+        if (c.type === 'urban' && typeof c.lat === 'number' && getDistanceMeters(lat, lng, c.lat, c.lon) <= c.radius_m) {
+          return { v: c.default_limit_cat_b_kmh, kind: 'city' };
+        }
+      }
+      let best = null;
+      for (const r of list) {
+        if (r.type === 'urban' || !Array.isArray(r.coordinates)) continue;
+        if (distToPolylineM(lat, lng, r.coordinates) <= 150) {
+          const v = r.default_limit_cat_b_kmh;
+          const kind = r.type === 'highway' ? 'hw' : 'rural';
+          if (!best || v > best.v) best = { v, kind };
+        }
+      }
+      return best;
+    }
+
+    const ORD_BG =['първия', 'втория', 'третия', 'четвъртия', 'петия', 'шестия', 'седмия', 'осмия', 'деветия', 'десетия'];
 
     async function fetchOsrmJson(base) {
       try {
@@ -4378,9 +4420,11 @@
           const osmUrban = !annot && !!roadLimitCache.urb && Date.now() - roadLimitCache.t < 20000;
           const mapL = (osmTagged || osmUrban) ? null : limitFromMapClass(lat, lng);
           // в населено място (плътна застройка) ограничението е най-много 50, освен на магистрала или трасе
+          const legal = legalLimitAt(lat, lng);
+          const legalCity = !!legal && legal.kind === 'city';
           const capUrban = (v, est) => {
-            const info = mapRoadInfo(lat, lng);
-            if ((info && info.urban || osmUrban) && v > 50 && info.cls !== 'motorway' && info.cls !== 'trunk') return { v: 50, est };
+            const info = mapRoadInfo(lat, lng) || {};
+            if ((info.urban || osmUrban || legalCity) && v > 50 && info.cls !== 'motorway' && info.cls !== 'trunk') return { v: 50, est };
             return { v, est };
           };
           if (osmTagged) {
@@ -4395,6 +4439,9 @@
             updateHudLimitDisplay(c.v, false, c.est);
           } else if (lastSignLimit && getDistanceMeters(lat, lng, lastSignLimit.lat, lastSignLimit.lng) < 80) {
             updateHudLimitDisplay(lastSignLimit.v, false);
+          } else if (legal) {
+            // няма данни от OSM/карта: ползваме законовото ограничение за района
+            updateHudLimitDisplay(legal.v, false, true);
           } else {
             updateHudLimitDisplay(null, false);
           }
