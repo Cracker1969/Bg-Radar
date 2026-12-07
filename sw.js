@@ -1,5 +1,5 @@
 // BG Radar 3D – service worker (офлайн приложение + кеш на картата)
-const VER = 'v35';
+const VER = 'v37';
 const SHELL = 'bgr-shell-' + VER;
 const TILES = 'bgr-tiles-v1';          // не се трие при нова версия
 const MAX_TILE_ENTRIES = 9000;
@@ -89,7 +89,7 @@ self.addEventListener('fetch', e => {
     return;
   }
   // страница и файлове на приложението – мрежа с кратък таймаут, иначе кеш
-  e.respondWith(networkFirst(req, SHELL, 4000).catch(async () => {
+  e.respondWith(networkFirst(req, SHELL, 10000).catch(async () => {
     const c = await caches.open(SHELL);
     return (await c.match('./index.html')) || new Response('Офлайн', { status: 503 });
   }));
