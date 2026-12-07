@@ -682,6 +682,16 @@
     #fabPanel .drawer-item.following, #fabPanel .drawer-item[data-active="1"] { color: #7dd3fc !important; }
     .sheet .sheet-item.danger { color: #fca5a5 !important; }
     .settings-group { color: #cbd5e1 !important; }
+      /* по-деликатен банер на маршрута */
+    .route-info-bar {
+      left: 10px !important; right: 10px !important; top: 8px !important; max-width: none !important;
+      background: rgba(15, 23, 42, 0.78) !important; border-radius: 16px !important;
+      padding: 8px 12px !important; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    }
+    .route-info-bar .route-stats { font-size: 15px !important; }
+    .route-info-bar .route-maneuver { font-size: 13px !important; opacity: .95; }
+    .route-info-bar.collapsed .btn-route-test, .route-info-bar.collapsed .route-dest { display: none !important; }
+    .route-info-bar.collapsed .route-maneuver { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   </style>
 </head>
 <body>
@@ -3942,7 +3952,7 @@
       const targetDest = { ...activeDest };
       isRerouting = true;
       lastRerouteTime = now;
-      if (now - lastRerouteSpeakT > 12000) {
+      if (now - lastRerouteSpeakT > 60000) {
         lastRerouteSpeakT = now;
         speakBg('Преизчислявам маршрута.', true);
       }
@@ -4144,7 +4154,7 @@
                 const dStepToAfter = getDistanceMeters(st.maneuver.location[1], st.maneuver.location[0], afterLoc[1], afterLoc[0]);
                 speakBg(`След това ${spokenManeuver(afterSt)}, след ${spokenDistance(dStepToAfter)}.`);
               }
-            } else if (routeStarted && announceStage.stage < 2 && nextStepDist <= nearD && nextStepDist > 40) {
+            } else if (false && routeStarted && announceStage.stage < 2 && nextStepDist <= nearD && nextStepDist > 40) {
               announceStage.stage = 2;
               announcedStepIdx = nextIdx;
               speakBg(`След ${spokenDistance(nextStepDist)}, ${spoken}.`, true);
