@@ -692,6 +692,21 @@
     .route-info-bar .route-maneuver { font-size: 13px !important; opacity: .95; }
     .route-info-bar.collapsed .btn-route-test, .route-info-bar.collapsed .route-dest { display: none !important; }
     .route-info-bar.collapsed .route-maneuver { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      /* банерът е в един ред, прозрачен; тапни за разгъване */
+    .route-info-bar {
+      top: 10px !important; left: 100px !important; right: 96px !important;
+      background: rgba(15, 23, 42, 0.55) !important; padding: 6px 10px !important;
+      border-radius: 14px !important; border: 1px solid rgba(148, 163, 184, 0.18) !important;
+      box-shadow: none !important; backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
+    }
+    .route-info-bar .route-top-row { display: flex !important; align-items: center; gap: 8px; }
+    .route-info-bar .route-head { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; cursor: pointer; }
+    .route-info-bar .route-stats { white-space: nowrap; flex-shrink: 0; font-size: 14px !important; }
+    .route-info-bar .route-maneuver { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px !important; }
+    .route-info-bar:not(.collapsed) .route-head { flex-wrap: wrap; }
+    .route-info-bar:not(.collapsed) .route-detail { flex-basis: 100%; }
+    .route-info-bar .route-chevron { flex-shrink: 0; }
+    .route-info-bar.collapsed .btn-route-start { display: none !important; }
   </style>
 </head>
 <body>
