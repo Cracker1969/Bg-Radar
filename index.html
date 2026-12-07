@@ -707,6 +707,18 @@
     .route-info-bar:not(.collapsed) .route-detail { flex-basis: 100%; }
     .route-info-bar .route-chevron { flex-shrink: 0; }
     .route-info-bar.collapsed .btn-route-start { display: none !important; }
+      /* портрет: банерът под главната лента, в рамките на екрана, с видим бутон „Спри“ */
+    .route-info-bar {
+      box-sizing: border-box !important; width: auto !important; max-width: calc(100vw - 96px) !important;
+      top: 62px !important; left: 84px !important; right: 12px !important; overflow: hidden !important;
+    }
+    .route-info-bar .route-top-row { width: 100% !important; min-width: 0; }
+    .route-info-bar .route-stats { font-size: 13px !important; }
+    .route-info-bar .route-maneuver { font-size: 12px !important; }
+    .route-info-bar .btn-route-stop, .route-info-bar #btnRouteStop, .route-info-bar .btn-clear-route { flex-shrink: 0 !important; display: inline-flex !important; white-space: nowrap; padding: 6px 10px !important; }
+    @media (orientation: landscape) {
+      .route-info-bar { top: 10px !important; left: 100px !important; right: 96px !important; }
+    }
   </style>
 </head>
 <body>
