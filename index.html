@@ -1221,7 +1221,12 @@
       try { const a = JSON.parse(localStorage.getItem(MARKS_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
     }
     function saveMarks(list) {
-      try { localStorage.setItem(MARKS_KEY, JSON.stringify(list.slice(-1000))); } catch (e) {}
+      try {
+        localStorage.setItem(MARKS_KEY, JSON.stringify(list.slice(-1000)));
+        return true;
+      } catch (e) {
+        return false;
+      }
     }
     function allMarks() { return [...marksFile, ...loadMarks()]; }
     function applyMarkCameras() {
@@ -1244,7 +1249,12 @@
       const m = { type, lat: Number(currentPos.lat.toFixed(6)), lng: Number(currentPos.lng.toFixed(6)), v, t: new Date().toISOString(), desc: type === 'camera' ? `Камера ${v} (маркирана)` : `Лимит ${v} (маркиран)` };
       const list = loadMarks();
       list.push(m);
-      saveMarks(list);
+      const saved = saveMarks(list);
+      const count = loadMarks().length;
+      document.getElementById('markInfo').textContent = saved
+        ? `Записани на телефона: ${count}. Последна: ${v} (${m.lat}, ${m.lng}).`
+        : 'НЕ се записа на телефона (паметта на браузъра е блокирана или пълна).';
+      if (!saved) { speakBg('Не се записа на телефона.', true); return; }
       closeSheets();
       if (type === 'limit') {
         updateHudLimitDisplay(v, false, false);
