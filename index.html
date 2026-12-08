@@ -842,6 +842,7 @@
     <div class="drawer-head">BG Radar 3D</div>
     <button id="btnNav" class="drawer-item" data-close="1" onclick="toggleNavPanel()">🧭 Накъде?</button>
     <button class="drawer-item" data-close="1" onclick="startPickPoint()">📌 Добави камера с тап на картата</button>
+    <button class="drawer-item" onclick="openMarkSheet()">🏷️ Маркирай тук (лимит / камера)</button>
     <button id="btnGps" class="drawer-item" onclick="toggleGps()">📍 GPS</button>
     <button id="btnSim" class="drawer-item" onclick="toggleSim()">🚗 Тест</button>
     <button id="btnFullscreen" class="drawer-item" onclick="toggleFullscreen()">⛶ Цял екран</button>
@@ -904,6 +905,42 @@
         <button class="limit-fix-btn" onclick="setLimitFix(110)">110</button>
         <button class="limit-fix-btn" onclick="setLimitFix(130)">130</button>
         <button class="limit-fix-btn" onclick="setLimitFix(null)">Изтрий</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="markSheet" class="sheet">
+    <div class="sheet-grab"></div>
+    <div class="sheet-head"><span>🏷️ Маркирай тук</span><button class="sheet-close" onclick="closeSheets()" aria-label="Затвори">✕</button></div>
+    <div class="sheet-list">
+      <div id="markInfo" class="settings-group" style="text-transform:none">Маркирай текущото място.</div>
+      <div class="settings-group" style="text-transform:none">Лимит тук</div>
+      <div class="limit-fix-grid">
+        <button class="limit-fix-btn" onclick="markHere('limit',20)">20</button>
+        <button class="limit-fix-btn" onclick="markHere('limit',30)">30</button>
+        <button class="limit-fix-btn" onclick="markHere('limit',40)">40</button>
+        <button class="limit-fix-btn" onclick="markHere('limit',50)">50</button>
+        <button class="limit-fix-btn" onclick="markHere('limit',70)">70</button>
+        <button class="limit-fix-btn" onclick="markHere('limit',80)">80</button>
+        <button class="limit-fix-btn" onclick="markHere('limit',90)">90</button>
+        <button class="limit-fix-btn" onclick="markHere('limit',110)">110</button>
+        <button class="limit-fix-btn" onclick="markHere('limit',130)">130</button>
+      </div>
+      <div class="settings-group" style="text-transform:none">Камера тук (с ограничение)</div>
+      <div class="limit-fix-grid">
+        <button class="limit-fix-btn" onclick="markHere('camera',30)">30</button>
+        <button class="limit-fix-btn" onclick="markHere('camera',50)">50</button>
+        <button class="limit-fix-btn" onclick="markHere('camera',60)">60</button>
+        <button class="limit-fix-btn" onclick="markHere('camera',70)">70</button>
+        <button class="limit-fix-btn" onclick="markHere('camera',80)">80</button>
+        <button class="limit-fix-btn" onclick="markHere('camera',90)">90</button>
+        <button class="limit-fix-btn" onclick="markHere('camera',100)">100</button>
+        <button class="limit-fix-btn" onclick="markHere('camera',110)">110</button>
+        <button class="limit-fix-btn" onclick="markHere('camera',130)">130</button>
+      </div>
+      <div class="limit-fix-grid" style="grid-template-columns: 1fr 1fr;">
+        <button class="limit-fix-btn" onclick="undoLastMark()" style="font-size:15px">↩ Махни последната</button>
+        <button class="limit-fix-btn" onclick="exportMarks()" style="font-size:15px;border-color:#fcd34d">💾 Експорт marks.json</button>
       </div>
     </div>
   </div>
@@ -1156,7 +1193,8 @@
     }
     function limitFixAt(lat, lng) {
       let best = null;
-      for (const f of loadLimitFixes()) {
+      const marksLimits = typeof allMarks === 'function' ? allMarks().filter(m => m.type === 'limit') : [];
+      for (const f of [...loadLimitFixes(), ...marksLimits]) {
         const d = getDistanceMeters(lat, lng, f.lat, f.lng);
         if (d <= 50 && (!best || d < best.d)) best = { d, v: f.v };
       }
@@ -1174,6 +1212,72 @@
       closeSheets();
       updateHudLimitDisplay(v, false, false);
       if (v !== null) speakBg(`Запомних лимит ${v} на това място.`, true);
+    }
+
+    // ---- Маркировки (лимити и камери, записани от шофьора) ----
+    const MARKS_KEY = 'bg_radar_marks_v1';
+    let marksFile = [];
+    function loadMarks() {
+      try { const a = JSON.parse(localStorage.getItem(MARKS_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+    }
+    function saveMarks(list) {
+      try { localStorage.setItem(MARKS_KEY, JSON.stringify(list.slice(-1000))); } catch (e) {}
+    }
+    function allMarks() { return [...marksFile, ...loadMarks()]; }
+    function applyMarkCameras() {
+      const items = normalizeExtraCameras(allMarks().filter(m => m.type === 'camera')
+        .map(m => ({ lat: m.lat, lng: m.lng, limit: m.v, desc: m.desc || 'Камера (маркирана)' })));
+      if (items.length) { mergeExtraCameras(items); renderCameras(true); }
+    }
+    fetch('./marks.json', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(j => { if (j && Array.isArray(j.marks)) marksFile = j.marks.filter(m => m && Number.isFinite(m.lat) && Number.isFinite(m.lng)); })
+      .catch(() => {})
+      .finally(() => applyMarkCameras());
+    function openMarkSheet() {
+      const n = allMarks().length;
+      document.getElementById('markInfo').textContent = `Маркирано на телефона: ${loadMarks().length}. Общо с файла: ${n}.`;
+      openSheet('markSheet');
+    }
+    function markHere(type, v) {
+      if (!currentPos || !Number.isFinite(currentPos.lat)) { speakBg('Няма GPS сигнал.', true); return; }
+      const m = { type, lat: Number(currentPos.lat.toFixed(6)), lng: Number(currentPos.lng.toFixed(6)), v, t: new Date().toISOString(), desc: type === 'camera' ? `Камера ${v} (маркирана)` : `Лимит ${v} (маркиран)` };
+      const list = loadMarks();
+      list.push(m);
+      saveMarks(list);
+      closeSheets();
+      if (type === 'limit') {
+        updateHudLimitDisplay(v, false, false);
+        speakBg(`Маркирах лимит ${v}.`, true);
+      } else {
+        applyMarkCameras();
+        speakBg(`Маркирах камера с ограничение ${v}.`, true);
+      }
+    }
+    function undoLastMark() {
+      const list = loadMarks();
+      if (!list.length) { speakBg('Няма маркировки на телефона.', true); return; }
+      const last = list.pop();
+      saveMarks(list);
+      if (last.type === 'camera') {
+        const id = hashCamId(last.lat, last.lng);
+        cameras = cameras.filter(c => c.id !== id);
+        renderCameras(true);
+      }
+      closeSheets();
+      speakBg('Махнах последната маркировка.', true);
+    }
+    function exportMarks() {
+      const data = JSON.stringify({ version: 1, marks: loadMarks() }, null, 2);
+      const blob = new Blob([data], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'marks.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
     }
 
     let fpsWinStart = 0, fpsWinFrames = 0, fpsWindows = 0, liteAutoDone = false;
