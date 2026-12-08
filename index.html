@@ -1191,14 +1191,26 @@
     function loadLimitFixes() {
       try { return JSON.parse(localStorage.getItem(LIMIT_FIX_KEY) || '[]'); } catch (e) { return []; }
     }
+    // Маркирани лимити „от марка до марка“: при минаване през маркирана точка (до 80 m)
+    // тя става активна и важи до следващата маркирана точка с лимит.
+    let activeMark = null;
     function limitFixAt(lat, lng) {
+      // 1) поправки на точка (радиус 50 m), както досега
       let best = null;
-      const marksLimits = typeof allMarks === 'function' ? allMarks().filter(m => m.type === 'limit') : [];
-      for (const f of [...loadLimitFixes(), ...marksLimits]) {
+      for (const f of loadLimitFixes()) {
         const d = getDistanceMeters(lat, lng, f.lat, f.lng);
         if (d <= 50 && (!best || d < best.d)) best = { d, v: f.v };
       }
-      return best ? best.v : null;
+      if (best) return best.v;
+      // 2) маркировки от марка до марка
+      const marks = typeof allMarks === 'function' ? allMarks().filter(m => m.type === 'limit') : [];
+      let hit = null;
+      for (const m of marks) {
+        const d = getDistanceMeters(lat, lng, m.lat, m.lng);
+        if (d <= 80 && (!hit || d < hit.d)) hit = { d, m };
+      }
+      if (hit) activeMark = { key: `${hit.m.lat},${hit.m.lng},${hit.m.v}`, v: hit.m.v };
+      return activeMark ? activeMark.v : null;
     }
     function openLimitFix() {
       const cur = currentRoadLimit ? `Сега: ${currentRoadLimit} км/ч.` : 'Няма лимит тук.';
@@ -1251,6 +1263,7 @@
       list.push(m);
       const saved = saveMarks(list);
       const count = loadMarks().length;
+      if (saved && type === 'limit') { activeMark = null; limitFixAt(m.lat, m.lng); }
       document.getElementById('markInfo').textContent = saved
         ? `Записани на телефона: ${count}. Последна: ${v} (${m.lat}, ${m.lng}).`
         : 'НЕ се записа на телефона (паметта на браузъра е блокирана или пълна).';
@@ -1269,6 +1282,7 @@
       if (!list.length) { speakBg('Няма маркировки на телефона.', true); return; }
       const last = list.pop();
       saveMarks(list);
+      if (last.type === 'limit' && activeMark && activeMark.key === `${last.lat},${last.lng},${last.v}`) activeMark = null;
       if (last.type === 'camera') {
         const id = hashCamId(last.lat, last.lng);
         cameras = cameras.filter(c => c.id !== id);
