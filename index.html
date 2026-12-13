@@ -607,6 +607,16 @@
       width: 100%; text-align: left; border: none; border-radius: 16px; background: #f1f3f6; color: #111;
       font-size: 17px; padding: 16px; cursor: pointer;
     }
+    .myvoice-note { font-size: 14px; line-height: 1.45; color: #475569; background: #f1f3f6; border-radius: 14px; padding: 12px 14px; }
+    .myvoice-row { background: #f1f3f6; border-radius: 16px; padding: 12px 14px; margin-bottom: 10px; }
+    .myvoice-phrase { font-size: 16px; font-weight: 700; color: #111; }
+    .myvoice-hint { font-size: 12px; color: #64748b; margin-top: 2px; }
+    .myvoice-status { font-size: 13px; color: #334155; margin-top: 6px; }
+    .myvoice-btns { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+    .myvoice-btns button { flex: 1 1 auto; border: none; border-radius: 12px; background: #fff; color: #111; font-size: 15px; font-weight: 700; padding: 10px 8px; cursor: pointer; }
+    .myvoice-btns button:disabled { opacity: .4; cursor: default; }
+    .myvoice-btns button.rec { background: #dc2626; color: #fff; }
+    .myvoice-btns button.stop { background: #111; color: #fff; }
     .report-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px 6px; text-align: center; }
     .report-cell {
       background: #f1f3f6; border: none; color: #111; font-size: 13px; font-weight: 700; cursor: pointer;
@@ -909,6 +919,16 @@
       <button id="btnSound" class="sheet-item" onclick="toggleSound()">🔊 Звук: ВКЛ</button>
       <button id="btnVoiceGender" class="sheet-item" onclick="toggleVoiceGender()">👩 Глас: Жена</button>
       <button id="btnVoiceTest" class="sheet-item" onclick="testVoice()">▶ Проба на гласа</button>
+      <button class="sheet-item" onclick="openMyVoiceSheet()">🎙️ Запиши глас ›</button>
+    </div>
+  </div>
+
+  <div id="myVoiceSheet" class="sheet">
+    <div class="sheet-grab"></div>
+    <div class="sheet-head"><span>🎙️ Запиши глас</span><button class="sheet-close" onclick="closeMyVoiceSheet()" aria-label="Затвори">✕</button></div>
+    <div class="sheet-list">
+      <div class="myvoice-note">Запиши фразите със своя глас — после приложението ще говори с теб, а не с робота. Записите стоят само на този телефон, не се качват никъде, и изчезват ако изчистиш данните на приложението.</div>
+      <div id="myVoiceList"></div>
     </div>
   </div>
 
@@ -1699,8 +1719,9 @@
       } catch (e) {}
     }
 
-    // бележка: локални аудио файлове (./audio/...) няма в репото, затова гласовите
-    // предупреждения отиват директно към TTS (виж playSpeechItem) — без неуспешен fetch преди всеки говор
+    // бележка: гласовите предупреждения първо опитват запис — твой запис от телефона
+    // или клип от ./audio/ (виж audio/manifest.json и playSpeechItem); ако няма запис — TTS.
+    // Манифестът казва кои клипове съществуват, затова няма забавяне от неуспешен fetch.
 
     const defaultCameras = [
       { id: 1, lat: 42.5485, lng: 27.5190, type: 'fixed', limit: 90, desc: 'Поморие – път I-9 (E87) при Поморие', votes: 24 },
@@ -1820,6 +1841,7 @@
     let simBuilding = false;
     let soundEnabled = true;
     let voiceGender = safeStorageGet('bg_radar_voice_gender') || 'female';
+    let useMyVoice = safeStorageGet('bg_radar_voice_my') === '1';   // „Моят глас“ — записи от телефона
     let currentAudioObj = null;
     let themeMode = safeStorageGet(STORAGE_THEME_MODE_KEY) || 'auto';
     let nightMode = false;
@@ -3662,16 +3684,27 @@
     function updateVoiceGenderButton() {
       const btn = document.getElementById('btnVoiceGender');
       if (!btn) return;
-      btn.textContent = voiceGender === 'male' ? '👨 Глас: Мъж' : '👩 Глас: Жена';
+      btn.textContent = useMyVoice ? '🎙️ Глас: Моят глас'
+        : voiceGender === 'male' ? '👨 Глас: Мъж' : '👩 Глас: Жена';
+    }
+
+    function setMyVoice(on) {
+      useMyVoice = !!on;
+      safeStorageSet('bg_radar_voice_my', useMyVoice ? '1' : '0');
+      updateVoiceGenderButton();
     }
 
     function toggleVoiceGender() {
-      voiceGender = voiceGender === 'male' ? 'female' : 'male';
+      // кръг: Жена → Мъж → Моят глас → Жена (последният избран пол се пази
+      // за клиповете от папката, когато говори „Моят глас“)
+      if (useMyVoice) { setMyVoice(false); voiceGender = 'female'; }
+      else if (voiceGender === 'female') { voiceGender = 'male'; }
+      else { setMyVoice(true); }
       safeStorageSet('bg_radar_voice_gender', voiceGender);
       updateVoiceGenderButton();
       unlockAudio();
       if (soundEnabled) {
-        const label = voiceGender === 'male' ? 'мъжки глас' : 'женски глас';
+        const label = useMyVoice ? 'твоя глас' : voiceGender === 'male' ? 'мъжки глас' : 'женски глас';
         speakBg(`Превключено на ${label}.`, true);
       }
     }
@@ -3702,6 +3735,112 @@
     let speechQueue = [];
     let speechBusy = false;
     let speechCurrent = null;
+
+    // --- записани гласове: audio/manifest.json се чете веднъж при старт ---
+    // Манифестът казва кои клипове съществуват — никога не се опитваме да
+    // заредим файл, който го няма, затова няма забавяне от неуспешен fetch.
+    // Верига при говорене: мой запис (от телефона) → клип от папката
+    // (женски/мъжки според настройката) → TTS.
+    let audioManifest = null;
+    let audioManifestLoaded = false;
+    let audioManifestLoading = null;
+
+    function loadAudioManifest() {
+      if (audioManifestLoaded) return Promise.resolve(audioManifest);
+      if (audioManifestLoading) return audioManifestLoading;
+      audioManifestLoading = fetch('./audio/manifest.json', { cache: 'no-store' })
+        .then(r => { if (!r.ok) throw new Error('no manifest'); return r.json(); })
+        .then(j => { audioManifest = (j && j.clips) || {}; audioManifestLoaded = true; return audioManifest; })
+        .catch(() => { audioManifest = {}; audioManifestLoaded = true; return audioManifest; });
+      return audioManifestLoading;
+    }
+    loadAudioManifest();
+
+    // --- моят глас: записите стоят само на този телефон, в IndexedDB ---
+    // (не в localStorage — аудио файловете са големи). Форматът е този, който
+    // дава MediaRecorder на телефона (обикновено audio/webm;opus, не mp3) —
+    // blob-ът се пази както е и се пуска с new Audio(blob URL).
+    const MY_VOICE_DB = 'bg_radar_my_voice';
+    const MY_VOICE_STORE = 'clips';
+    let myVoiceIndex = {};
+    let myVoiceDbPromise = null;
+
+    function openMyVoiceDb() {
+      if (myVoiceDbPromise) return myVoiceDbPromise;
+      myVoiceDbPromise = new Promise((resolve, reject) => {
+        if (!('indexedDB' in window)) { reject(new Error('no indexedDB')); return; }
+        const req = indexedDB.open(MY_VOICE_DB, 1);
+        req.onupgradeneeded = () => { req.result.createObjectStore(MY_VOICE_STORE); };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error || new Error('idb open failed'));
+      });
+      return myVoiceDbPromise;
+    }
+
+    function myVoiceGet(key) {
+      return openMyVoiceDb().then(db => new Promise((res, rej) => {
+        let st;
+        try { st = db.transaction(MY_VOICE_STORE, 'readonly').objectStore(MY_VOICE_STORE); } catch (e) { rej(e); return; }
+        const r = st.get(key);
+        r.onsuccess = () => res(r.result || null);
+        r.onerror = () => rej(r.error);
+      }));
+    }
+
+    function myVoicePut(key, blob) {
+      return openMyVoiceDb().then(db => new Promise((res, rej) => {
+        let st;
+        try { st = db.transaction(MY_VOICE_STORE, 'readwrite').objectStore(MY_VOICE_STORE); } catch (e) { rej(e); return; }
+        const r = st.put(blob, key);
+        r.onsuccess = () => res();
+        r.onerror = () => rej(r.error);
+      }));
+    }
+
+    function myVoiceDelete(key) {
+      return openMyVoiceDb().then(db => new Promise((res, rej) => {
+        let st;
+        try { st = db.transaction(MY_VOICE_STORE, 'readwrite').objectStore(MY_VOICE_STORE); } catch (e) { rej(e); return; }
+        const r = st.delete(key);
+        r.onsuccess = () => res();
+        r.onerror = () => rej(r.error);
+      }));
+    }
+
+    function refreshMyVoiceIndex() {
+      return openMyVoiceDb().then(db => new Promise(res => {
+        let st;
+        try { st = db.transaction(MY_VOICE_STORE, 'readonly').objectStore(MY_VOICE_STORE); } catch (e) { res(); return; }
+        const r = st.getAllKeys();
+        r.onsuccess = () => { myVoiceIndex = {}; (r.result || []).forEach(k => { myVoiceIndex[k] = true; }); res(); };
+        r.onerror = () => res();
+      })).catch(() => {});
+    }
+    refreshMyVoiceIndex();
+
+    function playClipFile(url, onOk, onFail) {
+      try {
+        unlockAudio();
+        const a = new Audio(url);
+        currentAudioObj = a;
+        let settled = false;
+        const ok = () => { if (settled) return; settled = true; if (currentAudioObj === a) currentAudioObj = null; onOk(); };
+        const fail = () => { if (settled) return; settled = true; try { a.pause(); } catch (e) {} if (currentAudioObj === a) currentAudioObj = null; onFail(); };
+        a.onended = ok;
+        a.onerror = fail;
+        const p = a.play();
+        if (p && p.catch) p.catch(fail);
+        setTimeout(() => { if (!settled && a.paused) fail(); }, 3000);   // файлът не тръгна — падаме към TTS
+      } catch (e) { onFail(); }
+    }
+
+    function playBlobAudio(blob, onOk, onFail) {
+      let url = null;
+      try { url = URL.createObjectURL(blob); } catch (e) { onFail(); return; }
+      playClipFile(url,
+        () => { try { URL.revokeObjectURL(url); } catch (e) {} onOk(); },
+        () => { try { URL.revokeObjectURL(url); } catch (e) {} onFail(); });
+    }
 
     function ttsSpeak(text, onDone) {
       if (!('speechSynthesis' in window) || !text) { onDone(); return; }
@@ -3734,10 +3873,38 @@
     }
 
     function playSpeechItem(it, done) {
-      // директно TTS: в репото няма папка ./audio с mp3 файлове, а опитът за
-      // зареждането им правеше неуспешен fetch преди всяко гласово предупреждение
-      ttsSpeak(it.text, done);
+      const entry = it.clipKey && audioManifest ? audioManifest[it.clipKey] : null;
+      // записът се пуска САМО ако казва точно това, което трябва:
+      // - text: целият текст трябва да съвпада дословно
+      // - prefix: текстът трябва да започва с него, а останалото (числото)
+      //   се договаря от TTS — запис не може да каже променящо се число
+      let ttsRest = null;
+      let playable = false;
+      if (entry) {
+        if (entry.text) { if (it.text === entry.text) playable = true; }
+        else if (entry.prefix) {
+          if (it.text.startsWith(entry.prefix)) { playable = true; ttsRest = it.text.slice(entry.prefix.length); }
+        }
+      }
+      if (!playable) { ttsSpeak(it.text, done); return; }
+      const afterFixed = () => { if (ttsRest) ttsSpeak(ttsRest, done); else done(); };
+      const tryFolder = () => {
+        // името на файла може да е различно за женски/мъжки глас
+        // (напр. "male": "speed_cam.webm") — винаги това, което е качено в папката
+        const fileName = entry[voiceGender] || entry.file;
+        playClipFile(`./audio/${voiceGender}/${fileName}`, afterFixed, () => ttsSpeak(it.text, done));
+      };
+      if (useMyVoice && myVoiceIndex[it.clipKey]) {
+        getMyRecording(it.clipKey).then(blob => {
+          if (!blob) { tryFolder(); return; }
+          playBlobAudio(blob, afterFixed, tryFolder);
+        }).catch(tryFolder);
+        return;
+      }
+      tryFolder();
     }
+
+    function getMyRecording(key) { return myVoiceGet(key); }
 
     function pumpSpeech() {
       if (speechBusy || !speechQueue.length) return;
@@ -3759,9 +3926,12 @@
       speechCurrent = { item: it, done };
       const started = Date.now();
       const watch = () => {   // предпазител: ако onend не дойде, чакаме най-много 8 сек общо
-        const talking = 'speechSynthesis' in window && window.speechSynthesis.speaking;
+        const ttsTalking = 'speechSynthesis' in window && window.speechSynthesis.speaking;
+        const clipTalking = currentAudioObj && !currentAudioObj.paused && !currentAudioObj.ended;
+        const talking = ttsTalking || clipTalking;
         if (talking && Date.now() - started < 8000) { tm = setTimeout(watch, 400); return; }
-        if (talking) { try { window.speechSynthesis.cancel(); } catch (e) {} }  // зависнал TTS — прекъсваме го, иначе опашката блокира
+        if (ttsTalking) { try { window.speechSynthesis.cancel(); } catch (e) {} }  // зависнал TTS — прекъсваме го, иначе опашката блокира
+        if (clipTalking) { try { currentAudioObj.pause(); } catch (e) {} }
         done();
       };
       tm = setTimeout(watch, Math.min(3500 + words * 650, 5000));
@@ -3802,6 +3972,180 @@
       if (mod.includes('slight left') || mod.includes('sharp left') || mod.includes('left')) return 'turn_left';
       if (mod.includes('slight right') || mod.includes('sharp right') || mod.includes('right')) return 'turn_right';
       return 'straight';
+    }
+
+    // --- екран „Запиши глас“: запис с микрофона направо в приложението ---
+    let mediaRecorder = null;
+    let mediaChunks = [];
+    let mediaStream = null;
+    let recordingKey = null;
+    let previewAudio = null;
+
+    function escapeHtml(s) {
+      return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function myVoicePhrase(entry) { return entry.text || entry.say || ''; }
+    function myVoiceHint(entry) {
+      if (entry.prefix) return 'Записът казва началото, а числото след това се договаря.';
+      return '';
+    }
+
+    function stopPreviewAudio() {
+      try { if (previewAudio) { previewAudio.pause(); previewAudio = null; } } catch (e) {}
+    }
+
+    function stopMediaStream() {
+      try { if (mediaStream) { mediaStream.getTracks().forEach(t => t.stop()); mediaStream = null; } } catch (e) {}
+    }
+
+    function pickRecorderMime() {
+      try {
+        const cands = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
+        for (const m of cands) { if (window.MediaRecorder && MediaRecorder.isTypeSupported(m)) return m; }
+      } catch (e) {}
+      return '';
+    }
+
+    async function startMyRecording(key) {
+      if (recordingKey) return;
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+        alert('Този телефон/браузър не поддържа запис от микрофона.');
+        return;
+      }
+      stopPreviewAudio();
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (e) {
+        alert('Няма достъп до микрофона. Разреши микрофона за това приложение и опитай пак.');
+        return;
+      }
+      mediaChunks = [];
+      const mime = pickRecorderMime();
+      try {
+        mediaRecorder = mime ? new MediaRecorder(mediaStream, { mimeType: mime }) : new MediaRecorder(mediaStream);
+      } catch (e) {
+        stopMediaStream();
+        alert('Записът не тръгна на този телефон.');
+        return;
+      }
+      recordingKey = key;
+      mediaRecorder.ondataavailable = ev => { if (ev.data && ev.data.size) mediaChunks.push(ev.data); };
+      mediaRecorder.onstop = async () => {
+        const recKey = recordingKey;
+        recordingKey = null;
+        const type = (mediaRecorder && mediaRecorder.mimeType) || 'audio/webm';
+        const blob = new Blob(mediaChunks, { type });
+        mediaChunks = [];
+        stopMediaStream();
+        mediaRecorder = null;
+        try {
+          await myVoicePut(recKey, blob);
+          myVoiceIndex[recKey] = true;
+          if (!useMyVoice) setMyVoice(true);   // след първия запис — автоматично „Моят глас“
+          renderMyVoiceList();
+        } catch (e) {
+          alert('Записът не се запази на телефона.');
+          renderMyVoiceList();
+        }
+      };
+      try { mediaRecorder.start(); } catch (e) { stopMediaStream(); recordingKey = null; mediaRecorder = null; return; }
+      renderMyVoiceList();
+    }
+
+    function stopMyRecording() {
+      try { if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop(); } catch (e) {}
+    }
+
+    async function playMyRecording(key) {
+      stopPreviewAudio();
+      try {
+        const blob = await myVoiceGet(key);
+        if (!blob) return;
+        previewAudio = new Audio(URL.createObjectURL(blob));
+        previewAudio.onended = () => { previewAudio = null; };
+        previewAudio.onerror = () => { previewAudio = null; };
+        await previewAudio.play();
+      } catch (e) { previewAudio = null; }
+    }
+
+    async function deleteMyRecording(key) {
+      stopPreviewAudio();
+      try { await myVoiceDelete(key); } catch (e) {}
+      delete myVoiceIndex[key];
+      renderMyVoiceList();
+    }
+
+    function mimeToExt(mime) {
+      const m = String(mime || '').toLowerCase();
+      if (m.includes('mp4')) return '.mp4';
+      if (m.includes('ogg')) return '.ogg';
+      if (m.includes('wav')) return '.wav';
+      if (m.includes('mpeg') || m.includes('mp3')) return '.mp3';
+      return '.webm';
+    }
+
+    // Сваля записа като файл с ТОЧНОТО име от манифеста за тази фраза —
+    // разширението е това, което дава MediaRecorder на телефона
+    // (обикновено .webm, НЕ mp3). Файлът после се качва в GitHub.
+    async function downloadMyRecording(key) {
+      try {
+        const blob = await myVoiceGet(key);
+        if (!blob) return;
+        const entry = (audioManifest || {})[key];
+        const base = entry && entry.file ? entry.file.replace(/\.[^.]+$/, '') : key;
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = base + mimeToExt(blob.type);
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => { try { URL.revokeObjectURL(a.href); } catch (e) {} a.remove(); }, 1000);
+      } catch (e) {}
+    }
+
+    function openMyVoiceSheet() {
+      window.returnToVoiceAfterModal = true;
+      renderMyVoiceList();
+      openSheet('myVoiceSheet');
+    }
+
+    function closeMyVoiceSheet() {
+      stopPreviewAudio();
+      if (recordingKey) stopMyRecording();
+      closeSheets();
+      if (window.returnToVoiceAfterModal) { window.returnToVoiceAfterModal = false; openSheet('voiceSheet'); }
+    }
+
+    function renderMyVoiceList() {
+      const list = document.getElementById('myVoiceList');
+      if (!list) return;
+      loadAudioManifest().then(() => {
+        const clips = audioManifest || {};
+        const keys = Object.keys(clips);
+        if (!keys.length) {
+          list.innerHTML = '<div class="myvoice-note">Няма зареден списък с фрази (audio/manifest.json). Провери връзката и опитай пак.</div>';
+          return;
+        }
+        list.innerHTML = keys.map(key => {
+          const entry = clips[key];
+          const has = !!myVoiceIndex[key];
+          const isRec = recordingKey === key;
+          const phrase = myVoicePhrase(entry);
+          const hint = myVoiceHint(entry);
+          return '<div class="myvoice-row">'
+            + '<div class="myvoice-phrase">' + escapeHtml(phrase) + '</div>'
+            + (hint ? '<div class="myvoice-hint">' + escapeHtml(hint) + '</div>' : '')
+            + '<div class="myvoice-status">' + (isRec ? '● Записва се… говори сега.' : has ? '✓ Записано с твоя глас.' : '— Няма запис (ще говори роботът или клипът от папката).') + '</div>'
+            + '<div class="myvoice-btns">'
+            + (isRec
+              ? '<button class="stop" onclick="stopMyRecording()">⏹️ Стоп</button>'
+              : '<button class="rec" onclick="startMyRecording(\'' + key + '\')" ' + (recordingKey ? 'disabled' : '') + '>🎙️ Запис</button>'
+                + '<button onclick="playMyRecording(\'' + key + '\')" ' + (has ? '' : 'disabled') + '>▶ Слушай</button>'
+                + '<button onclick="downloadMyRecording(\'' + key + '\')" ' + (has ? '' : 'disabled') + '>⬇️ Свали файла</button>'
+                + '<button onclick="deleteMyRecording(\'' + key + '\')" ' + (has ? '' : 'disabled') + '>🗑️ Изтрий</button>')
+            + '</div></div>';
+        }).join('');
+      });
     }
 
     function startVoiceSearch() {
@@ -4828,7 +5172,7 @@
             if (routeStarted && announceStage.stage < 3 && nextStepDist <= 40) {
               announceStage.stage = 3;
               announcedStepIdx = nextIdx;
-              speakBg(`Сега, ${spoken}.`, true);
+              speakBg(`Сега, ${spoken}.`, true, getClipForStep(st));
               // какво следва след текущия завой
               const afterSt = routeSteps[nextIdx + 1];
               const afterLoc = afterSt && afterSt.maneuver && afterSt.maneuver.location;
