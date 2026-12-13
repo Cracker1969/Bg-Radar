@@ -3400,21 +3400,21 @@
     }
 
     async function forceRefreshOsmCameras() {
-      try {
-        localStorage.removeItem(STORAGE_OSM_KEY);
-        localStorage.removeItem('bg_radar_osm_cams_v3');
-        localStorage.removeItem('bg_radar_osm_cams_v2');
-      } catch (e) {}
+      // Кешът НЕ се трие предварително: ако тегленето се провали,
+      // запазените камери трябва да останат. force=true така или иначе
+      // прескача кеша и тегли наново.
       await loadBulgariaOsmCameras(true);
     }
 
+    // Само сървъри, проверени с реална заявка за България (13.12.2026):
+    // overpass.private.coffee връща камери за района на Бургас (21 бр.),
+    // макар и с прекъсвания на бекенда. Останалите публични инстанции
+    // тогава не работеха: overpass-api.de (+lz4/z) връща 406,
+    // overpass.kumi.systems — HTML грешка (свалена база), mail.ru/ru/nchc —
+    // недостъпни. overpass.osm.ch е САМО за Швейцария: връща валиден, но
+    // празен отговор за България и тровеше кеша с „OSM (0)“ — затова е махнат.
     const OSM_ENDPOINTS = [
-      'https://overpass-api.de/api/interpreter',
-      'https://overpass.kumi.systems/api/interpreter',
-      'https://overpass.private.coffee/api/interpreter',
-      'https://overpass.osm.ch/api/interpreter',
-      'https://overpass.openstreetmap.ru/api/interpreter',
-      'https://overpass.nchc.org.tw/api/interpreter'
+      'https://overpass.private.coffee/api/interpreter'
     ];
     const OSM_BBOX_HALF_LAT = 0.9;   // ~100 км около колата
     const OSM_BBOX_HALF_LNG = 1.2;   // ~100 км около колата
@@ -3447,36 +3447,49 @@
       return parsed;
     }
 
-    // Пита сървърите един по един, докато някой върне валидни данни.
-    // Връща { items } при успех (празен масив = валиден отговор без камери),
-    // { items: null, reachable } при пълен неуспех. reachable=true, ако поне
-    // един сървър е отговорил с HTTP (дори с грешка) — значи мрежа има.
+    // Пита сървърите един по един, докато някой върне камери.
+    // Връща { items } само при непразен резултат. Празен отговор НЕ спира
+    // търсенето и НЕ е успех: сървър с чужд регион (напр. само Швейцария)
+    // или с вътрешен таймаут връща валиден, но празен JSON — ако го
+    // приемем, кешираме „няма камери“ за 12 часа и новите камери никога
+    // не идват (точно това беше бъгът „OSM (0)“). Два кръга през
+    // сървърите, защото публичните инстанции са нестабилни и вторият
+    // опит често минава. { items: null, reachable } при неуспех;
+    // reachable=true, ако поне един сървър е отговорил с HTTP.
     async function queryOverpass(query, timeoutMs, deadlineMs) {
       let reachable = false;
-      for (const endpoint of OSM_ENDPOINTS) {
-        if (Date.now() > deadlineMs) break;
-        try {
-          const fetchOpts = {
-            method: 'POST',
-            body: 'data=' + encodeURIComponent(query),
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
-          };
-          const timeoutSig = createTimeoutSignal(Math.min(timeoutMs, Math.max(1000, deadlineMs - Date.now())));
-          if (timeoutSig) fetchOpts.signal = timeoutSig;
-          const res = await fetch(endpoint, fetchOpts);
-          reachable = true;
-          if (!res.ok) continue;
-          let data = null;
-          try { data = await res.json(); } catch (e) { continue; } // HTML страница за грешка
-          if (data && data.error) continue; // напр. бан от overpass-api.de
-          const parsed = parseOsmCameraElements(data);
-          if (parsed === null) continue;
-          return { items: parsed, reachable };
-        } catch (e) {
-          continue; // таймаут / мрежова грешка / CORS — следващ сървър
+      let sawEmpty = false;
+      for (let round = 0; round < 2; round++) {
+        if (round > 0) {
+          if (Date.now() + 2000 > deadlineMs) break;
+          await new Promise(r => setTimeout(r, 1500));
+        }
+        for (const endpoint of OSM_ENDPOINTS) {
+          if (Date.now() > deadlineMs) break;
+          try {
+            const fetchOpts = {
+              method: 'POST',
+              body: 'data=' + encodeURIComponent(query),
+              headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
+            };
+            const timeoutSig = createTimeoutSignal(Math.min(timeoutMs, Math.max(1000, deadlineMs - Date.now())));
+            if (timeoutSig) fetchOpts.signal = timeoutSig;
+            const res = await fetch(endpoint, fetchOpts);
+            reachable = true;
+            if (!res.ok) continue;
+            let data = null;
+            try { data = await res.json(); } catch (e) { continue; } // HTML страница за грешка
+            if (data && data.error) continue;
+            const parsed = parseOsmCameraElements(data);
+            if (parsed === null) continue;
+            if (parsed.length === 0) { sawEmpty = true; continue; } // празно ≠ успех
+            return { items: parsed, reachable };
+          } catch (e) {
+            continue; // таймаут / мрежова грешка / CORS — следващ сървър
+          }
         }
       }
-      return { items: null, reachable };
+      return { items: null, reachable, empty: sawEmpty };
     }
 
     function osmBboxQuery(lat, lng) {
@@ -3595,7 +3608,11 @@
         }
       }
 
-      if (statusEl) statusEl.textContent = '';
+      // Неуспех: запазените камери остават; статусът показва реалния брой.
+      if (statusEl) {
+        const osmCount = cameras.filter(isOsmCam).length;
+        statusEl.textContent = osmCount > 0 ? `• OSM (${osmCount})` : '';
+      }
       return false;
     }
 
@@ -6164,6 +6181,7 @@
 
     async function fetchOverpassJson(query, timeoutMs = 20000) {
       const deadline = Date.now() + timeoutMs;
+      let sawEmpty = false;
       for (const endpoint of OSM_ENDPOINTS) {
         if (Date.now() > deadline) break;
         try {
@@ -6180,10 +6198,13 @@
           try { data = await res.json(); } catch (e) { continue; }
           if (data && data.error) continue;
           if (!data || !Array.isArray(data.elements)) continue;
+          // Празен отговор не спира търсенето (същият бъг като при камерите):
+          // приема се само ако всеки достигнат сървър е върнал празно.
+          if (data.elements.length === 0) { sawEmpty = true; continue; }
           return data;
         } catch (e) { continue; }
       }
-      return null;
+      return sawEmpty ? { elements: [] } : null;
     }
 
     function fuelBbox() {
