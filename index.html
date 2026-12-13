@@ -3530,7 +3530,7 @@
       return out.slice(-2000);
     }
 
-    async function loadBulgariaOsmCameras(force = false) {
+    async function loadBulgariaOsmCamerasInner(force = false) {
       const statusEl = document.getElementById('osmStatus');
       const qLat = Number.isFinite(currentPos.lat) ? currentPos.lat : 42.5585;
       const qLng = Number.isFinite(currentPos.lng) ? currentPos.lng : 27.6415;
@@ -3546,6 +3546,8 @@
               const nearCache = Number.isFinite(cLat) && Number.isFinite(cLng) &&
                 getDistanceMeters(qLat, qLng, cLat, cLng) < OSM_BBOX_REUSE_M;
               if (Date.now() - (cached.ts || 0) < OSM_BBOX_CACHE_MS && (nearCache || !Number.isFinite(cLat))) {
+                osmCamAreaLat = Number.isFinite(cLat) ? cLat : qLat;
+                osmCamAreaLng = Number.isFinite(cLng) ? cLng : qLng;
                 return true;
               }
             }
@@ -3568,6 +3570,8 @@
             getDistanceMeters(c.lat, c.lng, qLat, qLng) > 150000);
         }
         mergeOsmCameras(bboxRes.items);
+        osmCamAreaLat = qLat;
+        osmCamAreaLng = qLng;
         if (statusEl) statusEl.textContent = `• OSM (${cameras.filter(isOsmCam).length})`;
         return true;
       }
@@ -3584,6 +3588,8 @@
             cameras = cameras.filter(c => !isOsmCam(c) || freshIds.has(c.id));
           }
           mergeOsmCameras(countryRes.items);
+          osmCamAreaLat = qLat;
+          osmCamAreaLng = qLng;
           if (statusEl) statusEl.textContent = `• OSM (${cameras.filter(isOsmCam).length})`;
           return true;
         }
@@ -3591,6 +3597,43 @@
 
       if (statusEl) statusEl.textContent = '';
       return false;
+    }
+
+    // Автоматично обновяване на камерите по време на път: като колата излезе
+    // извън района, за който има заредени камери (>50 км от центъра му),
+    // камерите за новия район се теглят сами, без натискане на 🔄.
+    let osmCamLoadPromise = null;    // защита срещу паралелни зареждания
+    let osmCamAreaLat = null;        // център на района, за който има камери
+    let osmCamAreaLng = null;
+    let osmCamAutoRetryAfter = 0;    // след неуспех не опитваме веднага пак
+
+    async function loadBulgariaOsmCameras(force = false) {
+      if (osmCamLoadPromise) return osmCamLoadPromise;
+      osmCamLoadPromise = loadBulgariaOsmCamerasInner(force);
+      try {
+        return await osmCamLoadPromise;
+      } finally {
+        osmCamLoadPromise = null;
+      }
+    }
+
+    // Вика се веднъж в минута от таймера при инициализация на картата.
+    // Тихо: без банер, без глас — само статусният текст „• OSM (N)“ се мени.
+    function maybeAutoRefreshOsmCameras() {
+      if (osmCamLoadPromise) return;                    // вече тече зареждане
+      if (simInterval || simStarting) return;           // симулацията не тегли от мрежата
+      if (!isGpsFresh()) return;                        // само при реален GPS сигнал
+      if (!Number.isFinite(currentPos.lat) || !Number.isFinite(currentPos.lng)) return;
+      if (Date.now() < osmCamAutoRetryAfter) return;    // изчакване след неуспех
+      if (Number.isFinite(osmCamAreaLat) && Number.isFinite(osmCamAreaLng) &&
+          getDistanceMeters(currentPos.lat, currentPos.lng, osmCamAreaLat, osmCamAreaLng) < OSM_BBOX_REUSE_M) {
+        return;                                         // още сме в района с камери
+      }
+      loadBulgariaOsmCameras().then(ok => {
+        if (!ok) osmCamAutoRetryAfter = Date.now() + 5 * 60 * 1000;
+      }).catch(() => {
+        osmCamAutoRetryAfter = Date.now() + 5 * 60 * 1000;
+      });
     }
 
     function isOsmCam(c) {
@@ -4849,6 +4892,7 @@
       syncLiveSignalsFromCloud();
       setInterval(syncLiveSignalsFromCloud, 15000);
       setInterval(() => applyThemeMode(false), 60000);
+      setInterval(maybeAutoRefreshOsmCameras, 60000);
       refreshOnlineUsersCount();
       setInterval(refreshOnlineUsersCount, 25000);
       if (shareLocEnabled) {
