@@ -35,13 +35,14 @@
 
     .brand-watermark {
       position: absolute;
-      top: 52px;
+      top: auto;
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 150px);
       right: 12px;
       z-index: 998;
-      width: 92px;
-      max-height: 44px;
+      width: 64px;
+      max-height: 30px;
       object-fit: contain;
-      opacity: 0.42;
+      opacity: 0.35;
       pointer-events: none;
       filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.55));
     }
@@ -58,7 +59,7 @@
       font-size: 12px; font-weight: 700; color: #f8fafc; box-shadow: 0 4px 15px rgba(0,0,0,0.45);
     }
     .pill-collapsible { cursor: pointer; user-select: none; }
-    .pill-chevron { font-size: 12px; color: #94a3b8; margin-left: 2px; }
+    .pill-chevron { font-size: 12px; color: #94a3b8; margin-left: 2px; padding: 6px 8px; }
     .top-bar.collapsed .pill-detail { display: none !important; }
     .top-bar.collapsed .pill-chevron { transform: rotate(-90deg); display: inline-block; }
     .btn-osm-refresh {
@@ -102,7 +103,7 @@
       max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;
     }
     .nav-result-item {
-      background: #1e293b; padding: 9px 12px; border-radius: 10px; font-size: 13px;
+      background: #1e293b; padding: 12px 14px; border-radius: 10px; font-size: 14px;
       color: #e2e8f0; cursor: pointer; border: 1px solid #334155;
     }
     .nav-result-item:active { background: #065f46; }
@@ -147,8 +148,8 @@
       background: #10b981; color: #052e16; border-color: #ecfdf5;
     }
     .btn-clear-route {
-      background: #dc2626; color: #fff; border: none; padding: 6px 11px; border-radius: 999px;
-      font-size: 12px; font-weight: 800; cursor: pointer; flex-shrink: 0;
+      background: #dc2626; color: #fff; border: none; padding: 8px 14px; border-radius: 999px;
+      font-size: 13px; font-weight: 800; cursor: pointer; flex-shrink: 0;
     }
 
     .avg-speed-bar {
@@ -168,6 +169,7 @@
 
     .alert-banner {
       position: relative; z-index: 1001; pointer-events: auto; order: 3; cursor: pointer;
+      margin-left: 64px; margin-right: 64px;
       background: linear-gradient(135deg, #991b1b, #dc2626); border: 2px solid #fca5a5;
       border-radius: 18px; padding: 12px 14px; display: none; align-items: center; justify-content: space-between;
       box-shadow: 0 10px 30px rgba(220, 38, 38, 0.55);
@@ -418,6 +420,42 @@
       box-shadow: 0 4px 12px rgba(16, 185, 129, 0.7);
     }
 
+    /* Публични шофьори на картата (като в Waze): анонимни иконки, без имена */
+    .driver-marker {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      pointer-events: auto;
+      cursor: pointer;
+    }
+    .driver-car {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: #0ea5e9;
+      border: 2.5px solid #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 3px 10px rgba(14, 165, 233, 0.7);
+    }
+    .driver-car-glyph {
+      font-size: 15px;
+      line-height: 1;
+      display: block;
+    }
+    .driver-speed {
+      background: rgba(2, 132, 199, 0.95);
+      color: #f0f9ff;
+      border-radius: 999px;
+      padding: 1px 6px;
+      font-size: 10px;
+      font-weight: 800;
+      white-space: nowrap;
+      margin-top: 2px;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+    }
+
     .car-arrow-wrap {
       width: 56px; height: 56px; border-radius: 50%;
       background: rgba(56, 189, 248, 0.25);
@@ -470,7 +508,7 @@
     .fab-toggle {
       position: fixed; top: calc(env(safe-area-inset-top, 0px) + 56px); left: 12px;
       width: 56px; height: 56px; border-radius: 16px; border: none; background: #fff; color: #111;
-      font-size: 26px; box-shadow: 0 2px 10px rgba(0,0,0,.28); z-index: 96; cursor: pointer;
+      font-size: 26px; box-shadow: 0 2px 10px rgba(0,0,0,.28); z-index: 1002; cursor: pointer;
     }
     .hud-limit-sign {
       position: fixed; top: calc(env(safe-area-inset-top, 0px) + 122px); left: 12px;
@@ -552,10 +590,10 @@
     .drawer-item.active { color: #1d4ed8; font-weight: 700; }
     .drawer-item.danger { color: #dc2626; }
 
-    .sheet-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 105; opacity: 0; pointer-events: none; transition: opacity .25s; }
+    .sheet-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 1100; opacity: 0; pointer-events: none; transition: opacity .25s; }
     .sheet-backdrop.open { opacity: 1; pointer-events: auto; }
     .sheet {
-      position: fixed; left: 0; right: 0; bottom: 0; z-index: 110; background: #fff; color: #111;
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 1105; background: #fff; color: #111;
       border-radius: 22px 22px 0 0; padding: 10px 18px calc(env(safe-area-inset-bottom, 0px) + 18px);
       max-height: 82vh; overflow-y: auto; box-shadow: 0 -6px 24px rgba(0,0,0,.25);
       transform: translateY(105%); transition: transform .25s ease;
@@ -571,11 +609,14 @@
     }
     .report-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px 6px; text-align: center; }
     .report-cell {
-      background: none; border: none; color: #111; font-size: 13px; font-weight: 700; cursor: pointer;
+      background: #f1f3f6; border: none; color: #111; font-size: 13px; font-weight: 700; cursor: pointer;
       display: flex; flex-direction: column; align-items: center; gap: 8px;
+      border-radius: 14px; padding: 10px 4px;
     }
+    .report-cell:active { background: #dbeafe; }
     .rc-ico {
-      width: 76px; height: 76px; border-radius: 50%; background: #f1f3f6; display: flex; align-items: center; justify-content: center; font-size: 34px;
+      width: 76px; height: 76px; border-radius: 50%; background: #fff; display: flex; align-items: center; justify-content: center; font-size: 34px;
+      box-shadow: 0 1px 4px rgba(0,0,0,.12);
     }
     .sheet-tall { max-height: 90vh; }
     .pick-hint {
@@ -666,6 +707,10 @@
     .drawer-item:active, .sheet-item:active { background: #334155 !important; }
     .sheet-head span, .sheet-head { color: #f8fafc !important; }
     .sheet-close { color: var(--bgr-muted) !important; }
+    .report-cell { color: var(--bgr-text) !important; background: var(--bgr-panel-2) !important; }
+    .report-cell:active { background: #334155 !important; }
+    .near-dist { color: #7dd3fc !important; }
+    .near-meta { color: #94a3b8 !important; }
     .settings-group { color: var(--bgr-muted) !important; }
     .sheet-grab { background: #475569 !important; }
     .route-info-bar .route-detail, .route-info-bar .route-head { color: var(--bgr-text) !important; }
@@ -743,15 +788,15 @@
 <body>
 
   <div class="top-bar collapsed">
-    <div class="pill pill-collapsible" id="topPill" onclick="toggleTopPill(event)">
+    <div class="pill pill-collapsible" id="topPill" onclick="toggleTopPill(event)" title="Камери наблизо">
       📡 BG Radar 3D <span id="camCount" style="color:#38bdf8;"></span>
       <span class="pill-detail" style="display:contents;">
         <span id="liveStatus" style="font-size:10px; color:#34d399;"></span>
         <span id="osmStatus" style="font-size:10px; color:#94a3b8;"></span>
         <span id="gpsStatus" style="font-size:10px; color:#fbbf24;"></span>
-        <button type="button" class="btn-osm-refresh" onclick="forceRefreshOsmCameras()" title="Обнови OSM камерите">🔄 OSM</button>
       </span>
-      <span class="pill-chevron" aria-hidden="true">▾</span>
+      <button type="button" class="btn-osm-refresh" onclick="forceRefreshOsmCameras()" title="Обнови OSM камерите">🔄 OSM</button>
+      <span class="pill-chevron" aria-hidden="true" title="Детайли">▾</span>
     </div>
   </div>
 
@@ -878,10 +923,11 @@
       <button id="btnLite" class="sheet-item" onclick="toggleLite()">⚡ Лек режим</button>
       <div class="settings-group">Връзка</div>
       <button id="btnShareLoc" class="sheet-item" onclick="toggleFriendShare()">👥 Приятели: ИЗКЛ</button>
+      <button id="btnPublicShare" class="sheet-item" onclick="togglePublicShare()">🚘 Показвай ме на картата: ИЗКЛ</button>
       <div class="settings-group">Данни</div>
-      <button class="sheet-item" onclick="closeSheets(); openSectionsBuilder()">📏 Отсечки за средна скорост</button>
+      <button class="sheet-item" onclick="openSettingsSubpanel('sections')">📏 Отсечки за средна скорост</button>
       <button id="btnOfflineMap" class="sheet-item" onclick="closeSheets(); downloadOfflineMap()">⬇️ Офлайн карта</button>
-      <button id="btnUpdateCams" class="sheet-item" onclick="closeSheets(); updateNewCameras()">🆕 Нови камери</button>
+      <button id="btnUpdateCams" class="sheet-item" onclick="openSettingsSubpanel('cameras')">🆕 Нови камери</button>
       <div class="settings-group">Друго</div>
       <button class="sheet-item" onclick="location.reload()">🔄 Презареди приложението</button>
       <button class="sheet-item danger" onclick="closeSheets(); exitApp()">⏻ Изход</button>
@@ -2083,6 +2129,17 @@
     let lastFriendPushTime = 0;
     let lastFriendSentPos = null;
 
+    // Публични шофьори на картата (като в Waze): анонимен канал, без имена.
+    // Позицията се споделя САМО при изрично включена настройка (по подразбиране ИЗКЛ).
+    let publicShareEnabled = safeStorageGet('bg_radar_public_share') === '1';
+    let publicDriversCache = {};
+    let publicDriverMarkers = {};
+    let lastPublicPushTime = 0;
+    let lastPublicSentPos = null;
+    const PUBLIC_DRIVER_TTL_MS = 90000;      // иконка изчезва след 90 сек без обновление
+    const PUBLIC_DRIVER_CLEANUP_MS = 300000; // запис се трие от облака след 5 мин
+    const PUBLIC_DRIVER_MAX_DIST_M = 50000;  // показват се само шофьори до 50 км
+
     const demoRouteEndpoints = {
       pomorie: { start: [42.5122, 27.4320], end: [42.6520, 27.6980] },
       trakia: { start: [42.6480, 23.4350], end: [42.2480, 24.7560] },
@@ -2427,6 +2484,210 @@
         }
         renderFriendsFromCache();
       } catch (e) {}
+    }
+
+    function countNearbyPublicDrivers() {
+      const now = Date.now();
+      let count = 0;
+      for (const [sid, info] of Object.entries(publicDriversCache)) {
+        if (sid === SESSION_ID || !info || typeof info !== 'object') continue;
+        if (typeof info.lat !== 'number' || typeof info.lng !== 'number') continue;
+        if ((now - (info.updatedAt || 0)) > PUBLIC_DRIVER_TTL_MS) continue;
+        if (getDistanceMeters(currentPos.lat, currentPos.lng, info.lat, info.lng) > PUBLIC_DRIVER_MAX_DIST_M) continue;
+        count++;
+      }
+      return count;
+    }
+
+    function updatePublicShareButtonUI() {
+      const btn = document.getElementById('btnPublicShare');
+      if (!btn) return;
+      if (!publicShareEnabled) {
+        btn.textContent = '🚘 Показвай ме на картата: ИЗКЛ';
+        btn.style.borderColor = '#475569';
+        btn.style.color = '#f8fafc';
+        return;
+      }
+      const n = countNearbyPublicDrivers();
+      btn.textContent = n > 0
+        ? `🚘 Показвай ме на картата: ВКЛ (${n} наблизо)`
+        : '🚘 Показвай ме на картата: ВКЛ';
+      btn.style.borderColor = '#0ea5e9';
+      btn.style.color = '#7dd3fc';
+    }
+
+    function clearPublicDriverMarkers() {
+      Object.values(publicDriverMarkers).forEach(m => m.remove());
+      publicDriverMarkers = {};
+      publicDriversCache = {};
+      updatePublicShareButtonUI();
+    }
+
+    async function removeMyPublicLocation() {
+      const base = getCleanDbUrl();
+      if (!base) return;
+      try {
+        fetch(`${base}/bg_radar_drivers/${SESSION_ID}.json`, {
+          method: 'DELETE',
+          keepalive: true
+        }).catch(() => {});
+      } catch (e) {}
+    }
+
+    async function togglePublicShare() {
+      if (publicShareEnabled) {
+        publicShareEnabled = false;
+        safeStorageSet('bg_radar_public_share', '0');
+        await removeMyPublicLocation();
+        updatePublicShareButtonUI();
+        return;
+      }
+      const ok = confirm('Ако включиш, анонимната ти позиция (без име и без лични данни) ще се вижда от другите шофьори с приложението като иконка на кола на картата. Можеш да я изключиш по всяко време от Настройки.');
+      if (!ok) return;
+      publicShareEnabled = true;
+      safeStorageSet('bg_radar_public_share', '1');
+      updatePublicShareButtonUI();
+      await pushMyPublicLocation(true);
+      await syncPublicDrivers();
+    }
+
+    async function pushMyPublicLocation(force = false) {
+      if (!publicShareEnabled) return;
+      if (simInterval) return; // тестовата симулация НЕ се споделя
+      if (gpsWatchId === null || !gpsFixOk) return;
+      if (document.visibilityState !== 'visible') return;
+      const base = getCleanDbUrl();
+      if (!base) return;
+
+      const now = Date.now();
+      if (!force && (now - lastPublicPushTime) < 10000) return;
+      if (!force && lastPublicSentPos) {
+        const movedSinceLast = getDistanceMeters(
+          lastPublicSentPos.lat, lastPublicSentPos.lng,
+          currentPos.lat, currentPos.lng
+        );
+        if (movedSinceLast < 10 && (now - lastPublicPushTime) < 15000) return;
+      }
+
+      lastPublicPushTime = now;
+      lastPublicSentPos = { lat: currentPos.lat, lng: currentPos.lng };
+
+      try {
+        await fetch(`${base}/bg_radar_drivers/${SESSION_ID}.json`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            lat: Number(currentPos.lat.toFixed(6)),
+            lng: Number(currentPos.lng.toFixed(6)),
+            speed: Math.round(currentSpeed || 0),
+            heading: Math.round(normalizeAngle(currentHeading || 0)),
+            updatedAt: now
+          })
+        });
+      } catch (e) {}
+    }
+
+    async function syncPublicDrivers() {
+      const base = getCleanDbUrl();
+      if (!base) return;
+      try {
+        const res = await fetch(`${base}/bg_radar_drivers.json`, { signal: createTimeoutSignal(10000) });
+        if (!res.ok) return;
+        const data = await res.json();
+        publicDriversCache = (data && typeof data === 'object') ? data : {};
+        const nowTs = Date.now();
+        for (const [sid, info] of Object.entries(publicDriversCache)) {
+          if (info && typeof info === 'object' && typeof info.updatedAt === 'number' && (nowTs - info.updatedAt) > PUBLIC_DRIVER_CLEANUP_MS) {
+            fetch(`${base}/bg_radar_drivers/${encodeURIComponent(sid)}.json`, { method: 'DELETE' }).catch(() => {});
+            delete publicDriversCache[sid];
+          }
+        }
+        renderPublicDrivers();
+      } catch (e) {}
+    }
+
+    function openPublicDriverPopup(sid) {
+      const info = publicDriversCache[sid];
+      if (!info || typeof info.lat !== 'number' || typeof info.lng !== 'number') return;
+      const now = Date.now();
+      const ageSec = Math.max(0, Math.round((now - (info.updatedAt || now)) / 1000));
+      const distM = getDistanceMeters(currentPos.lat, currentPos.lng, info.lat, info.lng);
+      closeAllPopups();
+      const container = document.createElement('div');
+      container.style.minWidth = '170px';
+      const titleEl = document.createElement('div');
+      titleEl.style.fontSize = '14px';
+      titleEl.style.fontWeight = '800';
+      titleEl.textContent = '🚘 Шофьор наблизо';
+      const speedEl = document.createElement('div');
+      speedEl.style.fontSize = '12px';
+      speedEl.style.color = '#cbd5e1';
+      speedEl.style.marginTop = '4px';
+      speedEl.innerHTML = `Скорост: <b>${Math.max(0, Math.round(Number(info.speed) || 0))} км/ч</b>`;
+      const distEl = document.createElement('div');
+      distEl.style.fontSize = '12px';
+      distEl.style.color = '#cbd5e1';
+      distEl.style.marginTop = '2px';
+      distEl.innerHTML = `Разстояние: <b>${formatDistanceText(distM)}</b>`;
+      const ageEl = document.createElement('div');
+      ageEl.style.fontSize = '11px';
+      ageEl.style.color = '#94a3b8';
+      ageEl.style.marginTop = '2px';
+      ageEl.textContent = `Актуализация: ${formatAgeLabel(ageSec)}`;
+      container.append(titleEl, speedEl, distEl, ageEl);
+      tapPopup = new maplibregl.Popup({ offset: 24, closeButton: true })
+        .setLngLat([info.lng, info.lat])
+        .setDOMContent(container)
+        .addTo(map);
+    }
+
+    function renderPublicDrivers() {
+      const now = Date.now();
+      const activeIds = new Set();
+      for (const [sid, info] of Object.entries(publicDriversCache)) {
+        if (sid === SESSION_ID || !info || typeof info !== 'object') continue;
+        if ((now - (info.updatedAt || 0)) > PUBLIC_DRIVER_TTL_MS) continue;
+        if (typeof info.lat !== 'number' || typeof info.lng !== 'number') continue;
+        if (getDistanceMeters(currentPos.lat, currentPos.lng, info.lat, info.lng) > PUBLIC_DRIVER_MAX_DIST_M) continue;
+        activeIds.add(sid);
+        const spdClean = Math.max(0, Math.round(Number(info.speed) || 0));
+        const heading = normalizeAngle(Number(info.heading) || 0);
+        if (publicDriverMarkers[sid]) {
+          publicDriverMarkers[sid].setLngLat([info.lng, info.lat]);
+          const glyph = publicDriverMarkers[sid].getElement().querySelector('.driver-car-glyph');
+          if (glyph) glyph.style.transform = `rotate(${Math.round(heading + 90)}deg)`;
+          const spd = publicDriverMarkers[sid].getElement().querySelector('.driver-speed');
+          if (spd) spd.textContent = `${spdClean}`;
+        } else {
+          const el = document.createElement('div');
+          el.className = 'driver-marker';
+          const carDiv = document.createElement('div');
+          carDiv.className = 'driver-car';
+          const glyphSpan = document.createElement('span');
+          glyphSpan.className = 'driver-car-glyph';
+          glyphSpan.textContent = '🚘';
+          glyphSpan.style.transform = `rotate(${Math.round(heading + 90)}deg)`;
+          carDiv.appendChild(glyphSpan);
+          const spdDiv = document.createElement('div');
+          spdDiv.className = 'driver-speed';
+          spdDiv.textContent = `${spdClean}`;
+          el.append(carDiv, spdDiv);
+          el.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            openPublicDriverPopup(sid);
+          });
+          publicDriverMarkers[sid] = new maplibregl.Marker({ element: el, anchor: 'center' })
+            .setLngLat([info.lng, info.lat])
+            .addTo(map);
+        }
+      }
+      for (const sid of Object.keys(publicDriverMarkers)) {
+        if (!activeIds.has(sid)) {
+          publicDriverMarkers[sid].remove();
+          delete publicDriverMarkers[sid];
+        }
+      }
+      updatePublicShareButtonUI();
     }
 
     function createUniqueSignalId() {
@@ -2806,18 +3067,7 @@
       btn.textContent = active ? '🗗 Изход' : '⛶ Цял екран';
     }
 
-    // при първото докосване на екрана влиза на цял екран (браузърът не позволява без докосване)
-    (function autoFullscreenOnFirstTap() {
-      const go = () => {
-        document.removeEventListener('pointerdown', go, true);
-        if (!isFullscreenActive()) {
-          const el = document.documentElement;
-          const req = el.requestFullscreen ? el.requestFullscreen() : (el.webkitRequestFullscreen ? el.webkitRequestFullscreen() : null);
-          if (req && req.catch) req.catch(() => {});
-        }
-      };
-      document.addEventListener('pointerdown', go, true);
-    })();
+    // цял екран само от бутона „Цял екран“ в менюто — първият тап никога не влиза сам в цял екран
 
     async function toggleFullscreen() {
       try {
@@ -2881,10 +3131,15 @@
     }
 
     // Падащ горен банер: свит по подразбиране, за да не закрива бутоните
+    // цък на заглавката отваря „Камери наблизо“; само стрелката ▾ разгъва/свива детайлите
     function toggleTopPill(ev) {
       if (ev && ev.target && ev.target.closest && ev.target.closest('.btn-osm-refresh')) return;
-      const bar = document.querySelector('.top-bar');
-      if (bar) bar.classList.toggle('collapsed');
+      if (ev && ev.target && ev.target.closest && ev.target.closest('.pill-chevron')) {
+        const bar = document.querySelector('.top-bar');
+        if (bar) bar.classList.toggle('collapsed');
+        return;
+      }
+      openNearSheet();
     }
 
     function updateLiveStatusBadge(modeText, color = '#34d399') {
@@ -3328,6 +3583,7 @@
 
     function closeUpdModal() {
       document.getElementById('updModal').classList.remove('visible');
+      if (window.returnToSettingsAfterModal) { window.returnToSettingsAfterModal = false; openSheet('settingsSheet'); }
     }
 
     function showUpdateResult(info) {
@@ -3353,6 +3609,7 @@
         row.className = 'sb-row';
         row.textContent = `${c.type === 'section' ? '📏' : '📷'} ${c.limit} км/ч • ${(d / 1000).toFixed(1)} км • ${String(c.desc || '').slice(0, 70)}`;
         row.addEventListener('click', () => {
+          window.returnToSettingsAfterModal = false;
           closeUpdModal();
           setFollowMode(false);
           if (map) map.flyTo({ center: [c.lng, c.lat], zoom: 15 });
@@ -3391,6 +3648,7 @@
         safeStorageSet(STORAGE_LAST_UPDATE_KEY, String(Date.now()));
         showUpdateResult({ osmOk: !!osmOk, extraTotal: extra.total, newCams });
       } catch (e) {
+        window.returnToSettingsAfterModal = false;
         alert('Грешка при обновяването. Опитай пак.');
       }
       if (btn) {
@@ -3759,6 +4017,7 @@
       applyThemeMode(true);
       updateVoiceGenderButton();
       updateShareButtonUI();
+      updatePublicShareButtonUI();
       if ('speechSynthesis' in window && typeof window.speechSynthesis.getVoices === 'function') {
         window.speechSynthesis.getVoices();
         window.speechSynthesis.onvoiceschanged = () => {
@@ -3874,13 +4133,18 @@
       }
       setInterval(syncFriendsFromRoom, 3500);
       setInterval(renderFriendsFromCache, 3500);
+      if (publicShareEnabled) pushMyPublicLocation(true);
+      syncPublicDrivers();
+      setInterval(syncPublicDrivers, 10000);
       window.addEventListener('beforeunload', () => {
         sendOnlineHeartbeat(true);
         removeMySharedLocation();
+        removeMyPublicLocation();
       });
       window.addEventListener('pagehide', () => {
         sendOnlineHeartbeat(true);
         removeMySharedLocation();
+        removeMyPublicLocation();
       });
       toggleGps(true);
     }
@@ -3896,6 +4160,8 @@
           pushMyLocationToRoom(true);
           syncFriendsFromRoom();
         }
+        if (publicShareEnabled) pushMyPublicLocation(true);
+        syncPublicDrivers();
         if (gpsWatchId !== null && navigator.geolocation) {
           navigator.geolocation.getCurrentPosition(
             (pos) => {
@@ -3912,6 +4178,7 @@
       } else {
         sendOnlineHeartbeat(true);
         removeMySharedLocation();
+        removeMyPublicLocation();
       }
     });
 
@@ -4490,6 +4757,7 @@
 
       updateAvgTracker(lat, lng);
       pushMyLocationToRoom(false);
+      pushMyPublicLocation(false);
 
       if (activeDest) {
         const remMeters = getDistanceMeters(lat, lng, activeDest.lat, activeDest.lng);
@@ -5143,8 +5411,18 @@
     function openSettingsSheet() {
       openSheet('settingsSheet');
     }
+    // подпрозорец, отворен от настройките: при затваряне се връщаме в настройките
+    function openSettingsSubpanel(kind) {
+      window.returnToSettingsAfterModal = true;
+      closeSheets();
+      if (kind === 'sections') openSectionsBuilder();
+      else updateNewCameras();
+    }
     function openSheet(id) {
       closeFabPanel();
+      document.getElementById('navPanel').classList.remove('visible');
+      const navBtn = document.getElementById('btnNav');
+      if (navBtn) navBtn.classList.remove('active');
       document.querySelectorAll('.sheet.open').forEach(el => el.classList.remove('open'));
       document.getElementById(id).classList.add('open');
       document.getElementById('sheetBackdrop').classList.add('open');
@@ -5252,7 +5530,7 @@
     }
 
     async function geoPhoton(q) {
-      const url = `https://photon.komoot.io/api/?limit=6&lat=${currentPos.lat.toFixed(4)}&lon=${currentPos.lng.toFixed(4)}&bbox=22.3,41.2,28.7,44.3&q=${encodeURIComponent(q)}`;
+      const url = `https://photon.komoot.io/api/?limit=6&lang=bg&lat=${currentPos.lat.toFixed(4)}&lon=${currentPos.lng.toFixed(4)}&bbox=22.3,41.2,28.7,44.3&q=${encodeURIComponent(q)}`;
       const data = await geoFetchJson(url, 9000);
       return ((data && data.features) || []).filter(f => !f.properties || !f.properties.countrycode || f.properties.countrycode === 'BG').map(f => {
         const pr = f.properties || {};
@@ -5263,8 +5541,21 @@
       });
     }
 
+    // еднакво име на мястото, независимо от азбуката (София = Sofia) и съкращенията
+    function normGeoLabel(s) {
+      const t = String(s || '').toLowerCase()
+        .replace(/ж\.?\s*к\./g, ' ').replace(/zh\.?\s*k\./g, ' ')
+        .replace(/[а-яё]/g, ch => TRANSL_CYR2LAT[ch] || ch)
+        .replace(/ya/g, 'a');
+      return t.replace(/[^a-z0-9]+/g, ' ')
+        .replace(/\b(tsentar|tsentur|tsentyr|center|centar|bulgaria|balgariya|balgaria|zhk|ul|bul|bl|str|pl)\b/g, '')
+        .replace(/\b(\w+)( \1\b)+/g, '$1')
+        .replace(/\s+/g, ' ').trim();
+    }
+
     function mergeGeoResults(lists) {
       const seen = new Set();
+      const seenLabels = [];
       const res = [];
       for (const l of lists) {
         for (const p of l) {
@@ -5272,6 +5563,19 @@
           if (p.lat < 41 || p.lat > 44.5 || p.lon < 22 || p.lon > 29) continue;
           const k = p.lat.toFixed(4) + '|' + p.lon.toFixed(4);
           if (seen.has(k)) continue;
+          const nl = normGeoLabel(p.label);
+          if (nl) {
+            const dup = seenLabels.find(e => {
+              if (e.label !== nl) return false;
+              const d = getDistanceMeters(e.lat, e.lon, p.lat, p.lon);
+              if (e.center && p.center) return true;
+              if (d < 1000) return true;
+              if ((e.center || p.center) && d < 2000) return true;
+              return false;
+            });
+            if (dup) continue;
+            seenLabels.push({ label: nl, lat: p.lat, lon: p.lon, center: !!p.center });
+          }
           seen.add(k);
           res.push(p);
         }
@@ -5744,7 +6048,10 @@
       const START_RADIUS_M = 300;
 
       window.openSectionsBuilder = function () { document.getElementById('sectionsModal').classList.add('visible'); };
-      window.closeSectionsBuilder = function () { document.getElementById('sectionsModal').classList.remove('visible'); };
+      window.closeSectionsBuilder = function () {
+        document.getElementById('sectionsModal').classList.remove('visible');
+        if (window.returnToSettingsAfterModal) { window.returnToSettingsAfterModal = false; openSheet('settingsSheet'); }
+      };
 
       function toRad(d) { return d * Math.PI / 180; }
       function distM(a, b) {
