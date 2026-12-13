@@ -1,10 +1,10 @@
 // BG Radar 3D – service worker (офлайн приложение + кеш на картата)
-const VER = 'v49';
+const VER = 'v50';
 const SHELL = 'bgr-shell-' + VER;
 const TILES = 'bgr-tiles-v1';          // не се трие при нова версия
 const MAX_TILE_ENTRIES = 9000;
 const SHELL_URLS = [
-  './', './index.html', './manifest.json', './icon.svg', './logo-watermark.png',
+  './', './index.html', './manifest.json', './icon.svg', './logo-watermark.png', './audio/manifest.json',
   'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js',
   'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css'
 ];
