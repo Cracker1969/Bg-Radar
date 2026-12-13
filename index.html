@@ -4417,6 +4417,62 @@
       map.on('moveend', scheduleCamRender);
 
       map.on('error', e => { console.warn('map error', e && e.error); mapErrCount++; });
+      // нощният (тъмен) стил няма 3D сгради (няма нито един fill-extrusion
+      // слой) — добавяме building-3d, ако стилът няма такъв, за да се виждат
+      // сградите и нощем. Дневният liberty стил вече си има такъв — тогава
+      // не пипаме нищо. setStyle() изтрива всички слоеве, затова се вика
+      // и при 'load', и при 'style.load'.
+      function ensureBuilding3D() {
+        try {
+          if (!map || typeof map.getStyle !== 'function') return;
+          if (map.getLayer('building-3d')) return;   // стилът вече си има 3D сгради
+          const st = map.getStyle();
+          if (!st) return;
+          // намираме векторния източник, който носи source-layer 'building'
+          // (в стиловете на OpenFreeMap това е 'openmaptiles', но го търсим
+          // динамично, без да го пишем наготово)
+          let bldSrc = null;
+          const layers = st.layers || [];
+          for (const l of layers) {
+            if (l && l['source-layer'] === 'building' && l.source) { bldSrc = l.source; break; }
+          }
+          if (!bldSrc) {
+            const sources = st.sources || {};
+            for (const name of Object.keys(sources)) {
+              const s = sources[name];
+              if (s && s.type === 'vector' && Array.isArray(s.vector_layers) &&
+                  s.vector_layers.some(v => v && v.id === 'building')) { bldSrc = name; break; }
+            }
+          }
+          if (!bldSrc) return;   // стилът няма сгради изобщо (напр. demotiles) — пропускаме тихо
+          // цвят: тъмен сиво-син за нощния стил (вижда се върху тъмната карта,
+          // не е нито черен, нито светъл); светъл като в liberty за дневен стил
+          const b3dColor = nightMode ? 'hsl(220,12%,28%)' : 'hsl(35,8%,85%)';
+          const layer = {
+            id: 'building-3d',
+            type: 'fill-extrusion',
+            source: bldSrc,
+            'source-layer': 'building',
+            minzoom: 14,
+            filter: ['!', ['has', 'hide_3d']],
+            paint: {
+              'fill-extrusion-base': ['get', 'render_min_height'],
+              'fill-extrusion-color': b3dColor,
+              'fill-extrusion-height': ['get', 'render_height'],
+              'fill-extrusion-opacity': 0.8
+            }
+          };
+          // слагаме сградите преди първия символен слой, за да не покриват надписите
+          let beforeId = null;
+          for (const l of layers) {
+            if (l && l.type === 'symbol') { beforeId = l.id; break; }
+          }
+          if (beforeId) map.addLayer(layer, beforeId);
+          else map.addLayer(layer);
+          // Лек режим: скрита, докато е включен — същото правило като applyLiteMode()
+          map.setLayoutProperty('building-3d', 'visibility', liteMode ? 'none' : 'visible');
+        } catch (e) { console.warn('building-3d', e); }
+      }
       // setStyle() изтрива всички източници и слоеве — възстановяваме маршрута
       // след всяка смяна на стила (нощен/дневен режим, резервен стил)
       function setupRouteSource() {
@@ -4447,9 +4503,10 @@
       map.on('load', () => {
         try { applyLiteMode(); } catch (e) { console.warn('lite', e); }
         setupRouteSource();
+        ensureBuilding3D();
         syncViewportHeight();
       });
-      map.on('style.load', () => { setupRouteSource(); });
+      map.on('style.load', () => { setupRouteSource(); ensureBuilding3D(); });
 
       carMarker = new maplibregl.Marker({
         element: createCarElement(),
