@@ -30,9 +30,8 @@
       z-index: 1;
       background: #0f172a;
     }
-    body.night-mode #map canvas {
-      filter: invert(90%) hue-rotate(180deg) brightness(86%) contrast(108%);
-    }
+    /* нощен режим: картата ползва тъмен стил (виж NIGHT_MAP_STYLE) — без CSS филтър
+       върху WebGL платното, който вади картата от бързия GPU път и накъсва */
 
     .brand-watermark {
       position: absolute;
@@ -168,7 +167,7 @@
     }
 
     .alert-banner {
-      position: relative; z-index: 1001; pointer-events: auto; order: 3;
+      position: relative; z-index: 1001; pointer-events: auto; order: 3; cursor: pointer;
       background: linear-gradient(135deg, #991b1b, #dc2626); border: 2px solid #fca5a5;
       border-radius: 18px; padding: 12px 14px; display: none; align-items: center; justify-content: space-between;
       box-shadow: 0 10px 30px rgba(220, 38, 38, 0.55);
@@ -1453,7 +1452,7 @@
     const TEMPORARY_SIGNAL_TYPES = new Set(['police', 'hazard', 'traffic']);
     const TEMP_SIGNAL_TTL_MS = 2 * 60 * 60 * 1000;
     const REROUTE_DIST_THRESHOLD_M = 90;
-    const REROUTE_COOLDOWN_MS = 1500;
+    const REROUTE_COOLDOWN_MS = 9000;  // преизчисляване най-много веднъж на 9 сек
     const COMPLETED_SECTION_COOLDOWN_MS = 10 * 60 * 1000;
     const ONLINE_TTL_MS = 75000;
     const SESSION_ID = 'u_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
@@ -1613,12 +1612,27 @@
       return b;
     }
 
-    function remainingAlong(coords, closest) {
-      let total = getDistanceMeters(closest.lat, closest.lng, coords[closest.segIdx + 1][1], coords[closest.segIdx + 1][0]);
-      for (let i = closest.segIdx + 1; i < coords.length - 1; i++) {
-        total += getDistanceMeters(coords[i][1], coords[i][0], coords[i + 1][1], coords[i + 1][0]);
+    // кеш на кумулативните разстояния по маршрута — remainingAlong() става O(1),
+    // вместо да сумира целия маршрут отначало при всяка GPS поправка и за всяка камера
+    let routeDistCache = { coords: null, cum: null, total: 0 };
+    function getRouteDistCache(coords) {
+      if (routeDistCache.coords !== coords || !routeDistCache.cum) {
+        const cum = new Array(coords.length);
+        cum[0] = 0;
+        let total = 0;
+        for (let i = 1; i < coords.length; i++) {
+          total += getDistanceMeters(coords[i - 1][1], coords[i - 1][0], coords[i][1], coords[i][0]);
+          cum[i] = total;
+        }
+        routeDistCache = { coords, cum, total };
       }
-      return total;
+      return routeDistCache;
+    }
+
+    function remainingAlong(coords, closest) {
+      const c = getRouteDistCache(coords);
+      const partial = getDistanceMeters(closest.lat, closest.lng, coords[closest.segIdx + 1][1], coords[closest.segIdx + 1][0]);
+      return partial + (c.total - c.cum[closest.segIdx + 1]);
     }
 
     let audioCtx = null;
@@ -1636,16 +1650,8 @@
       } catch (e) {}
     }
 
-    const AUDIO_CLIPS = {
-      turn_left: 'turn_left.mp3',
-      turn_right: 'turn_right.mp3',
-      straight: 'straight.mp3',
-      roundabout: 'roundabout.mp3',
-      arrive: 'arrive.mp3',
-      speed_cam: 'speed_cam.mp3',
-      police: 'police.mp3',
-      avg_speed: 'avg_speed.mp3'
-    };
+    // бележка: локални аудио файлове (./audio/...) няма в репото, затова гласовите
+    // предупреждения отиват директно към TTS (виж playSpeechItem) — без неуспешен fetch преди всеки говор
 
     const defaultCameras = [
       { id: 1, lat: 42.5485, lng: 27.5190, type: 'fixed', limit: 90, desc: 'Поморие – път I-9 (E87) при Поморие', votes: 24 },
@@ -1781,6 +1787,7 @@
     let passedStepIdx = -1;
     let stepMinDist = Infinity;
     let lastRerouteTime = 0;
+    let lastPruneT = 0;  // последно чистене на изтекли сигнали (виж updatePosition)
     let isRerouting = false;
     let routeMaxspeed = null, routeFullCoords = null, limitSegHint = 0, limitFullScanT = 0;
     let lastGpsAccuracy = 30, offRouteCount = 0, lastRerouteSpeakT = 0;
@@ -1985,8 +1992,22 @@
       } catch (e) { return null; }
     }
 
+    // queryRenderedFeatures е скъпо — питаме картата най-много веднъж на 4 сек
+    // (и само ако колата се е преместила с поне 30 м), вместо при всяка GPS поправка
+    let roadInfoCache = { t: 0, lat: 0, lng: 0, val: null };
+    function cachedMapRoadInfo(lat, lng) {
+      const now = Date.now();
+      if (roadInfoCache.t > 0 && now - roadInfoCache.t < 4000 &&
+          getDistanceMeters(lat, lng, roadInfoCache.lat, roadInfoCache.lng) < 30) {
+        return roadInfoCache.val;
+      }
+      const v = mapRoadInfo(lat, lng);
+      roadInfoCache = { t: now, lat, lng, val: v };
+      return v;
+    }
+
     function limitFromMapClass(lat, lng) {
-      const info = mapRoadInfo(lat, lng);
+      const info = cachedMapRoadInfo(lat, lng);
       if (!info) return null;
       const { cls, urban } = info;
       if (cls === 'motorway') return 140;
@@ -2020,6 +2041,13 @@
       return translateManeuver(st).toLowerCase();
     }
     let lastAlertCamId = null;
+    // банер за камера: коя камера показва и до кога е скрит след докосване
+    let bannerCamId = null, bannerDismissedCamId = null, bannerDismissedUntil = 0;
+    function hideAlertBanner() {
+      const b = document.getElementById('alertBanner');
+      if (b) { b.classList.remove('visible'); b.classList.remove('police-alert'); b.classList.remove('hazard-alert'); }
+      bannerCamId = null;
+    }
     let avgSection = null;
     let lastAvgWarnTime = 0;
     const completedSectionsMap = new Map();
@@ -2063,6 +2091,7 @@
           btn.textContent = nightMode ? '🌙 Нощ' : '☀️ Ден';
         }
       }
+      applyThemeMapStyle();
     }
 
     function cycleThemeMode() {
@@ -2428,19 +2457,29 @@
       return { lat: snapLat, lng: snapLng, distMeters, t };
     }
 
-    function findClosestOnPolyline(lat, lng, coords) {
+    // последният известен сегмент от маршрута — подсказка за прозоречно сканиране
+    let routeSegHint = 0, routeSegHintCoords = null;
+
+    // hintSeg: сканира само прозорец -40/+120 сегмента около последната известна
+    // позиция (като limitFromRouteAnnotation); ако най-близкият сегмент в прозореца
+    // е на повече от 60 м, пада към пълно сканиране — резултатът остава точен
+    function findClosestOnPolyline(lat, lng, coords, hintSeg = null) {
       if (!Array.isArray(coords) || coords.length < 2) return null;
       let best = null;
-      for (let i = 0; i < coords.length - 1; i++) {
-        const aLng = coords[i][0];
-        const aLat = coords[i][1];
-        const bLng = coords[i + 1][0];
-        const bLat = coords[i + 1][1];
-        const proj = projectPointToSegment(lat, lng, aLat, aLng, bLat, bLng);
-        if (!best || proj.distMeters < best.distMeters) {
-          best = { ...proj, segIdx: i };
+      const scanRange = (lo, hi) => {
+        for (let i = lo; i <= hi; i++) {
+          const proj = projectPointToSegment(lat, lng, coords[i][1], coords[i][0], coords[i + 1][1], coords[i + 1][0]);
+          if (!best || proj.distMeters < best.distMeters) {
+            best = { ...proj, segIdx: i };
+          }
         }
+      };
+      if (typeof hintSeg === 'number' && isFinite(hintSeg)) {
+        scanRange(Math.max(0, hintSeg - 40), Math.min(coords.length - 2, hintSeg + 120));
+        if (best && best.distMeters <= 60) return best;
+        best = null;
       }
+      scanRange(0, coords.length - 2);
       return best;
     }
 
@@ -2461,13 +2500,15 @@
     let lastFixGap = 0;
     function trimRouteBehindPosition(lat, lng) {
       if (!Array.isArray(activeRouteCoords) || activeRouteCoords.length < 2) return;
-      const closest = findClosestOnPolyline(lat, lng, activeRouteCoords);
+      const closest = findClosestOnPolyline(lat, lng, activeRouteCoords, routeSegHintCoords === activeRouteCoords ? routeSegHint : null);
       if (!closest || closest.distMeters > 120) return;
 
       const snapPt = [closest.lng, closest.lat];
       const remaining = [snapPt, ...activeRouteCoords.slice(closest.segIdx + 1)];
       if (remaining.length >= 2) {
         activeRouteCoords = remaining;
+        routeSegHint = 0;
+        routeSegHintCoords = activeRouteCoords;
         const nowT = Date.now();
         if (nowT - lastRouteDrawT > (liteMode ? 2500 : 1200)) {
           lastRouteDrawT = nowT;
@@ -2651,7 +2692,7 @@
       }
 
       const base = rs || { lat: cam.lat, lng: cam.lng };
-      const best = findClosestOnPolyline(base.lat, base.lng, coords);
+      const best = findClosestOnPolyline(base.lat, base.lng, coords, routeSegHintCoords === coords ? routeSegHint : null);
       // при маршрут: камерите наблизо до него се залепват към самия маршрут
       const routeLim = rs ? 55 : (isBadPos(cam) ? 500 : 150);
       if (best && best.distMeters <= routeLim) {
@@ -3324,17 +3365,9 @@
     }
 
     function playSpeechItem(it, done) {
-      const fileName = it.clipKey ? AUDIO_CLIPS[it.clipKey] : null;
-      if (!fileName) { ttsSpeak(it.text, done); return; }
-      const folder = voiceGender === 'male' ? 'male' : 'female';
-      try {
-        unlockAudio();
-        const audio = new Audio(`./audio/${folder}/${fileName}`);
-        currentAudioObj = audio;
-        audio.onended = () => done();
-        audio.onerror = () => ttsSpeak(it.text, done);
-        audio.play().catch(() => ttsSpeak(it.text, done));
-      } catch (e) { ttsSpeak(it.text, done); }
+      // директно TTS: в репото няма папка ./audio с mp3 файлове, а опитът за
+      // зареждането им правеше неуспешен fetch преди всяко гласово предупреждение
+      ttsSpeak(it.text, done);
     }
 
     function pumpSpeech() {
@@ -3356,12 +3389,13 @@
       };
       speechCurrent = { item: it, done };
       const started = Date.now();
-      const watch = () => {   // предпазител: ако onend не дойде, чакаме докато двигателят спре да говори
+      const watch = () => {   // предпазител: ако onend не дойде, чакаме най-много 8 сек общо
         const talking = 'speechSynthesis' in window && window.speechSynthesis.speaking;
-        if (talking && Date.now() - started < 20000) { tm = setTimeout(watch, 400); return; }
+        if (talking && Date.now() - started < 8000) { tm = setTimeout(watch, 400); return; }
+        if (talking) { try { window.speechSynthesis.cancel(); } catch (e) {} }  // зависнал TTS — прекъсваме го, иначе опашката блокира
         done();
       };
-      tm = setTimeout(watch, 3500 + words * 650);
+      tm = setTimeout(watch, Math.min(3500 + words * 650, 5000));
       playSpeechItem(it, done);
     }
 
@@ -3538,14 +3572,19 @@
       'https://tiles.openfreemap.org/styles/positron',
       'https://demotiles.maplibre.org/style.json'
     ];
+    // тъмен стил за нощен режим — вместо CSS invert() върху WebGL платното
+    const NIGHT_MAP_STYLE = 'https://tiles.openfreemap.org/styles/dark';
 
     let currentStyleIdx = 0;
     let styleFallbackTimer = null;
+    let currentMapStyleUrl = null;
+    let nightStyleFailedUntil = 0;
 
     function applyMapStyle(mapInstance, idx) {
       if (!mapInstance) return;
       const safeIdx = ((idx % MAP_STYLES.length) + MAP_STYLES.length) % MAP_STYLES.length;
       currentStyleIdx = safeIdx;
+      currentMapStyleUrl = MAP_STYLES[safeIdx];
       mapInstance.setStyle(MAP_STYLES[safeIdx]);
 
       clearTimeout(styleFallbackTimer);
@@ -3558,6 +3597,32 @@
           styleFallbackTimer = setTimeout(() => applyMapStyle(mapInstance, 0), 60000);
         }
       }, 20000);
+    }
+
+    function applyNightMapStyle() {
+      if (!map) return;
+      clearTimeout(styleFallbackTimer);
+      currentMapStyleUrl = NIGHT_MAP_STYLE;
+      map.setStyle(NIGHT_MAP_STYLE);
+      styleFallbackTimer = setTimeout(() => {
+        if (map.isStyleLoaded()) return;
+        // тъмният стил не се зареди — не го опитваме пак 10 минути, падаме към дневния
+        nightStyleFailedUntil = Date.now() + 10 * 60 * 1000;
+        applyMapStyle(map, 0);
+      }, 20000);
+    }
+
+    // сменя стила на картата според ден/нощ; не прави нищо, ако вече е правилният
+    function applyThemeMapStyle() {
+      if (!map) return;
+      if (nightMode) {
+        if (currentMapStyleUrl === NIGHT_MAP_STYLE) return;
+        if (Date.now() < nightStyleFailedUntil) return;
+        applyNightMapStyle();
+      } else {
+        if (currentMapStyleUrl === MAP_STYLES[currentStyleIdx]) return;
+        applyMapStyle(map, currentStyleIdx);
+      }
     }
 
     function attachWebViewMapFallback(mapInstance) {
@@ -3596,10 +3661,18 @@
       document.addEventListener('webkitfullscreenchange', syncViewportHeight);
       document.addEventListener('pointerdown', requestWakeLock, { passive: true });
       document.addEventListener('pointerdown', unlockAudio, { passive: true });
+      // докосване на банера за камера го скрива за 20 сек (за да не закрива бутона „Меню“)
+      const alertBannerEl = document.getElementById('alertBanner');
+      if (alertBannerEl) {
+        alertBannerEl.addEventListener('click', () => {
+          if (bannerCamId !== null) { bannerDismissedCamId = bannerCamId; bannerDismissedUntil = Date.now() + 20000; }
+          hideAlertBanner();
+        });
+      }
 
       map = new maplibregl.Map({
         container: 'map',
-        style: MAP_STYLES[currentStyleIdx],
+        style: nightMode ? NIGHT_MAP_STYLE : MAP_STYLES[currentStyleIdx],
         center: [currentPos.lng, currentPos.lat],
         zoom: 16.5,
         pitch: 58,
@@ -3611,6 +3684,7 @@
         maxTileCacheSize: 60
       });
 
+      currentMapStyleUrl = nightMode ? NIGHT_MAP_STYLE : MAP_STYLES[currentStyleIdx];
       attachWebViewMapFallback(map);
       map.on('dragstart', () => {
         setFollowMode(false);
@@ -3629,8 +3703,9 @@
       map.on('moveend', scheduleCamRender);
 
       map.on('error', e => { console.warn('map error', e && e.error); mapErrCount++; });
-      map.on('load', () => {
-        try { applyLiteMode(); } catch (e) { console.warn('lite', e); }
+      // setStyle() изтрива всички източници и слоеве — възстановяваме маршрута
+      // след всяка смяна на стила (нощен/дневен режим, резервен стил)
+      function setupRouteSource() {
         if (!map.getSource('route-src')) {
           map.addSource('route-src', {
             type: 'geojson',
@@ -3654,8 +3729,13 @@
         if (activeRouteCoords && activeRouteCoords.length >= 2) {
           setRouteGeoJson({ type: 'LineString', coordinates: activeRouteCoords }, activeRouteColor);
         }
+      }
+      map.on('load', () => {
+        try { applyLiteMode(); } catch (e) { console.warn('lite', e); }
+        setupRouteSource();
         syncViewportHeight();
       });
+      map.on('style.load', () => { setupRouteSource(); });
 
       carMarker = new maplibregl.Marker({
         element: createCarElement(),
@@ -4224,9 +4304,11 @@
       const routePoly = (Array.isArray(activeRouteCoords) && activeRouteCoords.length >= 2)
         ? activeRouteCoords
         : (availableRoutes?.[selectedRouteIdx]?.geometry?.coordinates || null);
+      const routeHint = (routeSegHintCoords === routePoly) ? routeSegHint : null;
       const closestOnRoute = Array.isArray(routePoly) && routePoly.length >= 2
-        ? findClosestOnPolyline(lat, lng, routePoly)
+        ? findClosestOnPolyline(lat, lng, routePoly, routeHint)
         : null;
+      if (closestOnRoute) { routeSegHint = closestOnRoute.segIdx; routeSegHintCoords = routePoly; }
       const routeAligned = !!(closestOnRoute && closestOnRoute.distMeters < 35);
       const routeBrng = routeAligned ? routeBearingAhead(routePoly, closestOnRoute.segIdx) : null;
       const hasValidGpsHeading = (typeof gpsHeading === 'number' && !isNaN(gpsHeading) && gpsHeading >= 0 && gpsHeading <= 360);
@@ -4323,7 +4405,9 @@
         const offThr = Math.max(35, Math.min(80, lastGpsAccuracy * 1.3));
         if (closestOnRoute && closestOnRoute.distMeters > offThr && (isActuallyMoving || currentSpeed >= 8)) {
           offRouteCount++;
-          if (offRouteCount >= 1 || closestOnRoute.distMeters > offThr * 2) {
+          // преизчисляване едва след 3 поредни отклонения (GPS дрейфът не задейства),
+          // или веднага при отклонение над 90 м (REROUTE_DIST_THRESHOLD_M)
+          if (offRouteCount >= 3 || closestOnRoute.distMeters > REROUTE_DIST_THRESHOLD_M) {
             recalculateActiveRoute(lat, lng);
           }
         } else if (closestOnRoute && closestOnRoute.distMeters < offThr * 0.6) {
@@ -4425,7 +4509,12 @@
         }
       }
 
-      cameras = pruneExpiredSignals(cameras);
+      // пълно копиране на масива при всяка поправка е излишно: чистим само ако има
+      // временни сигнали, иначе най-много веднъж на 20 сек
+      if (now - lastPruneT > 20000 || cameras.some(c => c && TEMPORARY_SIGNAL_TYPES.has(c.type))) {
+        cameras = pruneExpiredSignals(cameras);
+        lastPruneT = now;
+      }
       let nearestCam = null;
       let nearestDist = Infinity;
       const alertRange = getDynamicAlertRangeMeters(currentSpeed);
@@ -4448,7 +4537,7 @@
         if (d > alertRange) continue;
 
         if (hasRouteFilter) {
-          const camRouteMatch = findClosestOnPolyline(eff.lat, eff.lng, routePoly);
+          const camRouteMatch = findClosestOnPolyline(eff.lat, eff.lng, routePoly, routeSegHintCoords === routePoly ? routeSegHint : null);
           if (!camRouteMatch || camRouteMatch.distMeters > 65) continue;
           const camRem = remainingAlong(routePoly, camRouteMatch);
           const aheadAlongRoute = carRem - camRem;
@@ -4468,8 +4557,12 @@
       const banner = document.getElementById('alertBanner');
       let isOverspeed = false;
 
+      // банерът се показва само докато колата се движи и само ако не е скрит с докосване
+      const bannerDismissed = !!nearestCam && bannerDismissedCamId === nearestCam.id && Date.now() < bannerDismissedUntil;
+      const bannerShouldShow = !!nearestCam && !bannerDismissed && (isActuallyMoving || currentSpeed >= 5);
       if (nearestCam) {
-        banner.classList.add('visible');
+        banner.classList.toggle('visible', bannerShouldShow);
+        if (bannerShouldShow) bannerCamId = nearestCam.id;
         banner.classList.toggle('police-alert', nearestCam.type === 'police');
         banner.classList.toggle('hazard-alert', nearestCam.type === 'hazard' || nearestCam.type === 'traffic');
 
@@ -4553,7 +4646,7 @@
           const legal = legalLimitAt(lat, lng);
           const legalCity = !!legal && legal.kind === 'city';
           const capUrban = (v, est) => {
-            const info = mapRoadInfo(lat, lng) || {};
+            const info = cachedMapRoadInfo(lat, lng) || {};
             if ((info.urban || osmUrban || legalCity) && v > 50 && info.cls !== 'motorway' && info.cls !== 'trunk') return { v: 50, est };
             return { v, est };
           };
@@ -4829,6 +4922,9 @@
         btn.classList.remove('active');
         panel.classList.remove('visible');
         updatePosition(currentPos.lat, currentPos.lng, 0);
+        hideAlertBanner();
+        bannerDismissedCamId = null;
+        bannerDismissedUntil = 0;
         return;
       }
       simStarting = true;
@@ -5200,6 +5296,8 @@
       selectedRouteIdx = idx;
       const route = availableRoutes[idx];
       activeRouteCoords = (route.geometry?.coordinates || []).slice();
+      routeSegHint = 0;
+      routeSegHintCoords = activeRouteCoords;
       activeRouteColor = route.tagType === 'shortest' ? '#fbbf24' : '#38bdf8';
 
       setRouteGeoJson(route.geometry, activeRouteColor);
@@ -5243,10 +5341,10 @@
     }
 
     async function startNavigation(destLat, destLng, label) {
-      if (!isGpsFresh() && !simInterval && !simStarting) {
-        const goOn = confirm('Още няма точен GPS сигнал — началната точка може да е грешна. Да продължа ли?');
-        if (!goOn) return;
-      }
+      // без блокиращ confirm(): в браузър без GPS (и в headless) confirm() се отхвърля
+      // автоматично и навигацията изобщо не тръгваше. Тръгваме от последната известна
+      // позиция, а предупреждението се показва в лентата с маршрута (по-долу).
+      const gpsStale = !isGpsFresh() && !simInterval && !simStarting;
       activeDest = { lat: destLat, lng: destLng, label };
       routeStarted = false;
       arrivalShown = false;
@@ -5316,6 +5414,10 @@
         });
 
         applySelectedRoute(fastestIdx, true);
+        if (gpsStale) {
+          const rm = document.getElementById('routeManeuver');
+          if (rm) rm.textContent = '⚠️ Няма точен GPS сигнал — началната точка може да е грешна. ' + rm.textContent;
+        }
 
         const bounds = new maplibregl.LngLatBounds();
         bounds.extend([currentPos.lng, currentPos.lat]);
@@ -5334,6 +5436,8 @@
       availableRoutes = [];
       selectedRouteIdx = 0;
       activeRouteCoords = [];
+      routeSegHint = 0;
+      routeSegHintCoords = null;
       activeRouteColor = '#38bdf8';
       routeSteps = [];
       announcedStepIdx = -1;
