@@ -1208,7 +1208,10 @@
         const d = getDistanceMeters(lat, lng, m.lat, m.lng);
         if (d <= 80 && (!hit || d < hit.d)) hit = { d, m };
       }
-      if (hit) activeMark = { key: `${hit.m.lat},${hit.m.lng},${hit.m.v}`, v: hit.m.v };
+      if (hit) activeMark = { key: `${hit.m.lat},${hit.m.lng},${hit.m.v}`, v: hit.m.v, lat: hit.m.lat, lng: hit.m.lng };
+      // маркираният лимит важи от знака до 1500 м след него — после изтича,
+      // за да не стои вечно (напр. 30 от едно село да се показва на 90 извън него)
+      if (activeMark && getDistanceMeters(lat, lng, activeMark.lat, activeMark.lng) > 1500) activeMark = null;
       return activeMark ? activeMark.v : null;
     }
     function openLimitFix() {
@@ -1886,11 +1889,18 @@
       }
       if (!best || best.d > 60) return null;
       limitSegHint = best.i;
-      for (let k = 0; k <= 6; k++) {
-        const v = routeMaxspeed[best.i + k];
-        if (typeof v === 'number') return v;
+      // ако текущият сегмент няма maxspeed, взимаме най-близкия маркиран
+      // НАЗАД (зоната, в която сме — последният знак, който сме минали),
+      // а не напред (следващата зона, която още не сме стигнали)
+      const cur = routeMaxspeed[best.i];
+      if (typeof cur === 'number') return cur;
+      for (let k = 1; k <= 6; k++) {
         const w = routeMaxspeed[best.i - k];
         if (typeof w === 'number') return w;
+      }
+      for (let k = 1; k <= 6; k++) {
+        const v = routeMaxspeed[best.i + k];
+        if (typeof v === 'number') return v;
       }
       return null;
     }
@@ -1947,7 +1957,7 @@
     function limitFromOverpass(lat, lng) {
       const now = Date.now();
       const near = roadLimitCache.t && getDistanceMeters(lat, lng, roadLimitCache.lat, roadLimitCache.lng) < 40 && now - roadLimitCache.t < 20000;
-      if (!near && !roadLimitBusy && navigator.onLine && now - roadLimitTryT > 3500) {
+      if (!near && !roadLimitBusy && navigator.onLine && now - roadLimitTryT > 1500) {
         roadLimitBusy = true;
         roadLimitTryT = now;
         const q = `[out:json][timeout:8];way(around:25,${lat.toFixed(6)},${lng.toFixed(6)})["highway"];out tags geom 8;is_in(${lat.toFixed(6)},${lng.toFixed(6)});area._["landuse"~"residential|commercial|retail|industrial"];out tags 1;way(around:45,${lat.toFixed(6)},${lng.toFixed(6)})["building"];out count;`;
@@ -1970,7 +1980,15 @@
           }
         })().finally(() => { roadLimitBusy = false; });
       }
-      return near ? roadLimitCache.val : null;
+      if (near) return roadLimitCache.val;
+      // докато чакаме нови данни (заявка в ход или тротъл), показваме
+      // последната известна стойност вместо да мигаме към груба оценка —
+      // тя е по-вярна от познаване по тип път
+      if (roadLimitCache.t && now - roadLimitCache.t < 30000 &&
+          getDistanceMeters(lat, lng, roadLimitCache.lat, roadLimitCache.lng) < 200) {
+        return roadLimitCache.val;
+      }
+      return null;
     }
 
     // резерв, когато няма данни за ограничението: тип път + дали сме в населено място (по сградите на картата)
@@ -3038,28 +3056,98 @@
       await loadBulgariaOsmCameras(true);
     }
 
-    async function loadBulgariaOsmCameras(force = false) {
-      const statusEl = document.getElementById('osmStatus');
-      if (!force) {
-        const cachedRaw = safeStorageGet(STORAGE_OSM_KEY) || safeStorageGet('bg_radar_osm_cams_v3') || safeStorageGet('bg_radar_osm_cams_v2');
-        if (cachedRaw) {
-          try {
-            const cached = JSON.parse(cachedRaw);
-            if (Array.isArray(cached.items) && cached.items.length > 0) {
-              mergeOsmCameras(cached.items);
-              if (statusEl) statusEl.textContent = `• OSM (${cached.items.length})`;
-              if (Date.now() - (cached.ts || 0) < 12 * 60 * 60 * 1000) {
-                return;
-              }
-            }
-          } catch (e) {}
+    const OSM_ENDPOINTS = [
+      'https://overpass-api.de/api/interpreter',
+      'https://overpass.kumi.systems/api/interpreter',
+      'https://overpass.private.coffee/api/interpreter',
+      'https://overpass.osm.ch/api/interpreter',
+      'https://overpass.openstreetmap.ru/api/interpreter',
+      'https://overpass.nchc.org.tw/api/interpreter'
+    ];
+    const OSM_BBOX_HALF_LAT = 0.9;   // ~100 км около колата
+    const OSM_BBOX_HALF_LNG = 1.2;   // ~100 км около колата
+    const OSM_BBOX_CACHE_MS = 12 * 60 * 60 * 1000;
+    const OSM_BBOX_REUSE_M = 50000;
+
+    function parseOsmCameraElements(data) {
+      if (!data || typeof data !== 'object' || data.error) return null;
+      if (!Array.isArray(data.elements)) return null;
+      const parsed = [];
+      for (const el of data.elements) {
+        const lat = el.lat ?? el.center?.lat;
+        const lng = el.lon ?? el.center?.lon;
+        if (typeof lat !== 'number' || typeof lng !== 'number') continue;
+        const tags = el.tags || {};
+        const parsedLimit = parseSpeedLimit(tags.maxspeed || tags['maxspeed:hgv'] || tags['enforcement:maxspeed']);
+        const limit = parsedLimit ?? 90;
+        const desc = tags.name || tags.description || tags.ref || 'Камера за скорост (OpenStreetMap)';
+        parsed.push({
+          id: 900000000 + el.id,
+          lat: Number(lat.toFixed(6)),
+          lng: Number(lng.toFixed(6)),
+          type: 'fixed',
+          limit,
+          desc,
+          votes: 10,
+          osm: true
+        });
+      }
+      return parsed;
+    }
+
+    // Пита сървърите един по един, докато някой върне валидни данни.
+    // Връща { items } при успех (празен масив = валиден отговор без камери),
+    // { items: null, reachable } при пълен неуспех. reachable=true, ако поне
+    // един сървър е отговорил с HTTP (дори с грешка) — значи мрежа има.
+    async function queryOverpass(query, timeoutMs, deadlineMs) {
+      let reachable = false;
+      for (const endpoint of OSM_ENDPOINTS) {
+        if (Date.now() > deadlineMs) break;
+        try {
+          const fetchOpts = {
+            method: 'POST',
+            body: 'data=' + encodeURIComponent(query),
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
+          };
+          const timeoutSig = createTimeoutSignal(Math.min(timeoutMs, Math.max(1000, deadlineMs - Date.now())));
+          if (timeoutSig) fetchOpts.signal = timeoutSig;
+          const res = await fetch(endpoint, fetchOpts);
+          reachable = true;
+          if (!res.ok) continue;
+          let data = null;
+          try { data = await res.json(); } catch (e) { continue; } // HTML страница за грешка
+          if (data && data.error) continue; // напр. бан от overpass-api.de
+          const parsed = parseOsmCameraElements(data);
+          if (parsed === null) continue;
+          return { items: parsed, reachable };
+        } catch (e) {
+          continue; // таймаут / мрежова грешка / CORS — следващ сървър
         }
       }
+      return { items: null, reachable };
+    }
 
-      if (statusEl) statusEl.textContent = '• зарежда OSM...';
+    function osmBboxQuery(lat, lng) {
+      const s = (lat - OSM_BBOX_HALF_LAT).toFixed(4);
+      const w = (lng - OSM_BBOX_HALF_LNG).toFixed(4);
+      const n = (lat + OSM_BBOX_HALF_LAT).toFixed(4);
+      const e = (lng + OSM_BBOX_HALF_LNG).toFixed(4);
+      return `
+        [out:json][timeout:20];
+        (
+          node["highway"="speed_camera"](${s},${w},${n},${e});
+          way["highway"="speed_camera"](${s},${w},${n},${e});
+          node["enforcement"="maxspeed"](${s},${w},${n},${e});
+          node["enforcement"="average_speed"](${s},${w},${n},${e});
+          node["man_made"="surveillance"]["surveillance:type"="camera"]["maxspeed"](${s},${w},${n},${e});
+        );
+        out center tags;
+      `;
+    }
 
-      const query = `
-        [out:json][timeout:15];
+    function osmCountryQuery() {
+      return `
+        [out:json][timeout:25];
         area["ISO3166-1"="BG"][admin_level=2]->.bg;
         (
           node["highway"="speed_camera"](area.bg);
@@ -3070,60 +3158,83 @@
         );
         out center tags;
       `;
+    }
 
-      const endpoints = [
-        'https://overpass-api.de/api/interpreter',
-        'https://overpass.kumi.systems/api/interpreter'
-      ];
+    // Слива пресните камери в запазения списък (без дубликати до 45 м).
+    // При force и dropStaleWithinM=число маха старите камери в този радиус,
+    // които ги няма в пресните; dropStaleWithinM=Infinity маха всички стари.
+    function buildOsmCache(prevRaw, freshItems, qLat, qLng, dropStaleWithinM) {
+      let prev = [];
+      try { const c = JSON.parse(prevRaw || 'null'); if (Array.isArray(c && c.items)) prev = c.items; } catch (e) {}
+      const freshIds = new Set(freshItems.map(p => p.id));
+      let out = prev;
+      if (typeof dropStaleWithinM === 'number') {
+        out = prev.filter(c => freshIds.has(c.id) || getDistanceMeters(c.lat, c.lng, qLat, qLng) > dropStaleWithinM);
+      }
+      for (const item of freshItems) {
+        const dup = out.some(c => c.id === item.id || getDistanceMeters(c.lat, c.lng, item.lat, item.lng) < 45);
+        if (!dup) out.push(item);
+      }
+      return out.slice(-2000);
+    }
 
-      for (const endpoint of endpoints) {
-        try {
-          const fetchOpts = {
-            method: 'POST',
-            body: 'data=' + encodeURIComponent(query),
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
-          };
-          const timeoutSig = createTimeoutSignal(15000);
-          if (timeoutSig) fetchOpts.signal = timeoutSig;
-
-          const res = await fetch(endpoint, fetchOpts);
-          if (!res.ok) continue;
-          const data = await res.json();
-          if (!data || !Array.isArray(data.elements)) continue;
-
-          const parsed = [];
-          for (const el of data.elements) {
-            const lat = el.lat ?? el.center?.lat;
-            const lng = el.lon ?? el.center?.lon;
-            if (typeof lat !== 'number' || typeof lng !== 'number') continue;
-
-            const tags = el.tags || {};
-            const parsedLimit = parseSpeedLimit(tags.maxspeed || tags['maxspeed:hgv'] || tags['enforcement:maxspeed']);
-            const limit = parsedLimit ?? 90;
-            const desc = tags.name || tags.description || tags.ref || 'Камера за скорост (OpenStreetMap)';
-            parsed.push({
-              id: 900000000 + el.id,
-              lat: Number(lat.toFixed(6)),
-              lng: Number(lng.toFixed(6)),
-              type: 'fixed',
-              limit,
-              desc,
-              votes: 10,
-              osm: true
-            });
-          }
-
-          if (parsed.length > 0) {
-            safeStorageSet(STORAGE_OSM_KEY, JSON.stringify({ ts: Date.now(), items: parsed }));
-            if (force) {
-              const freshIds = new Set(parsed.map(p => p.id));
-              cameras = cameras.filter(c => !isOsmCam(c) || freshIds.has(c.id));
+    async function loadBulgariaOsmCameras(force = false) {
+      const statusEl = document.getElementById('osmStatus');
+      const qLat = Number.isFinite(currentPos.lat) ? currentPos.lat : 42.5585;
+      const qLng = Number.isFinite(currentPos.lng) ? currentPos.lng : 27.6415;
+      if (!force) {
+        const cachedRaw = safeStorageGet(STORAGE_OSM_KEY) || safeStorageGet('bg_radar_osm_cams_v3') || safeStorageGet('bg_radar_osm_cams_v2');
+        if (cachedRaw) {
+          try {
+            const cached = JSON.parse(cachedRaw);
+            if (Array.isArray(cached.items) && cached.items.length > 0) {
+              mergeOsmCameras(cached.items);
+              if (statusEl) statusEl.textContent = `• OSM (${cached.items.length})`;
+              const cLat = Number(cached.lat), cLng = Number(cached.lng);
+              const nearCache = Number.isFinite(cLat) && Number.isFinite(cLng) &&
+                getDistanceMeters(qLat, qLng, cLat, cLng) < OSM_BBOX_REUSE_M;
+              if (Date.now() - (cached.ts || 0) < OSM_BBOX_CACHE_MS && (nearCache || !Number.isFinite(cLat))) {
+                return true;
+              }
             }
-            mergeOsmCameras(parsed);
-            if (statusEl) statusEl.textContent = `• OSM (${parsed.length})`;
-            return true;
+          } catch (e) {}
+        }
+      }
+
+      if (statusEl) statusEl.textContent = '• зарежда OSM...';
+
+      // 1) Бърза заявка за района около колата (~100 км) — малкият обем минава
+      // през публичните сървъри далеч по-надеждно от заявка за цяла България.
+      const cachedRawNow = safeStorageGet(STORAGE_OSM_KEY);
+      const bboxRes = await queryOverpass(osmBboxQuery(qLat, qLng), 15000, Date.now() + 45000);
+      if (bboxRes.items !== null) {
+        const merged = buildOsmCache(cachedRawNow, bboxRes.items, qLat, qLng, force ? 150000 : null);
+        safeStorageSet(STORAGE_OSM_KEY, JSON.stringify({ ts: Date.now(), lat: qLat, lng: qLng, items: merged }));
+        if (force) {
+          const freshIds = new Set(bboxRes.items.map(p => p.id));
+          cameras = cameras.filter(c => !isOsmCam(c) || freshIds.has(c.id) ||
+            getDistanceMeters(c.lat, c.lng, qLat, qLng) > 150000);
+        }
+        mergeOsmCameras(bboxRes.items);
+        if (statusEl) statusEl.textContent = `• OSM (${cameras.filter(isOsmCam).length})`;
+        return true;
+      }
+
+      // 2) Ако поне един сървър отговори (мрежа има), но районната заявка не мина —
+      // един опит за цяла България като резерва.
+      if (bboxRes.reachable) {
+        const countryRes = await queryOverpass(osmCountryQuery(), 30000, Date.now() + 30000);
+        if (countryRes.items !== null && countryRes.items.length > 0) {
+          const merged = buildOsmCache(cachedRawNow, countryRes.items, qLat, qLng, force ? Infinity : null);
+          safeStorageSet(STORAGE_OSM_KEY, JSON.stringify({ ts: Date.now(), lat: qLat, lng: qLng, items: merged }));
+          if (force) {
+            const freshIds = new Set(countryRes.items.map(p => p.id));
+            cameras = cameras.filter(c => !isOsmCam(c) || freshIds.has(c.id));
           }
-        } catch (e) {}
+          mergeOsmCameras(countryRes.items);
+          if (statusEl) statusEl.textContent = `• OSM (${cameras.filter(isOsmCam).length})`;
+          return true;
+        }
       }
 
       if (statusEl) statusEl.textContent = '';
@@ -4639,20 +4750,21 @@
           const annot = limitFromRouteAnnotation(lat, lng);
           const osmL = annot || limitFromOverpass(lat, lng);
           // ако OSM има точен лимит (с тег maxspeed), той е най-верен
+          // и НЕ се реже до 50 — знакът си е знак, дори в населено място
           const osmTagged = !!annot || (osmL && !roadLimitCache.est);
           const osmUrban = !annot && !!roadLimitCache.urb && Date.now() - roadLimitCache.t < 20000;
           const mapL = (osmTagged || osmUrban) ? null : limitFromMapClass(lat, lng);
-          // в населено място (плътна застройка) ограничението е най-много 50, освен на магистрала или трасе
+          // капа до 50 важи САМО за оценки (познати по тип път), никога за
+          // подписан лимит; и само по реална застройка на картата/OSM,
+          // не по грубия кръг около центъра на града (4–6 км) от limits-bg.json
           const legal = legalLimitAt(lat, lng);
-          const legalCity = !!legal && legal.kind === 'city';
           const capUrban = (v, est) => {
             const info = cachedMapRoadInfo(lat, lng) || {};
-            if ((info.urban || osmUrban || legalCity) && v > 50 && info.cls !== 'motorway' && info.cls !== 'trunk') return { v: 50, est };
+            if ((info.urban || osmUrban) && v > 50 && info.cls !== 'motorway' && info.cls !== 'trunk') return { v: 50, est };
             return { v, est };
           };
           if (osmTagged) {
-            const c = capUrban(osmL, false);
-            updateHudLimitDisplay(c.v, false, c.est);
+            updateHudLimitDisplay(osmL, false, false);
           } else if (mapL) {
             // оценката по карта отчита дали сме в населено място (50 в града, 90 извън него)
             const c = capUrban(mapL, true);
