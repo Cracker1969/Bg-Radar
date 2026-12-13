@@ -839,6 +839,7 @@
         <div id="routeAltRow" class="route-alt-row"></div>
         <button id="btnRouteStart" class="btn-route-start" onclick="startRouteNow()" style="display:none">▶ Старт</button>
         <button id="btnRouteTest" class="btn-route-test" onclick="toggleRouteTest()">🧪 Тест по маршрута</button>
+        <button id="btnFuelRoute" class="btn-route-test" onclick="openFuelSheet()">⛽ Бензиностанции</button>
       </div>
     </div>
 
@@ -947,6 +948,8 @@
       <div class="settings-group">Данни</div>
       <button class="sheet-item" onclick="openSettingsSubpanel('sections')">📏 Отсечки за средна скорост</button>
       <button id="btnOfflineMap" class="sheet-item" onclick="closeSheets(); downloadOfflineMap()">⬇️ Офлайн карта</button>
+      <button class="sheet-item" onclick="closeSheets(); openFuelSheet()">⛽ Бензиностанции наблизо</button>
+      <button class="sheet-item" onclick="closeSheets(); openTripsSheet()">🛣️ История на пътуванията</button>
       <button id="btnUpdateCams" class="sheet-item" onclick="openSettingsSubpanel('cameras')">🆕 Нови камери</button>
       <div class="settings-group">Друго</div>
       <button class="sheet-item" onclick="location.reload()">🔄 Презареди приложението</button>
@@ -1015,6 +1018,9 @@
     <div class="sheet-head"><span>Какво виждате?</span><button class="sheet-close" onclick="closeSheets()" aria-label="Затвори">✕</button></div>
     <div class="report-grid">
       <button class="report-cell" onclick="closeSheets(); quickReportSignal('traffic', 'Задръстване / Бавен трафик')"><span class="rc-ico">🚗</span>Задръстване</button>
+      <button class="report-cell" onclick="closeSheets(); quickReportSignal('pothole', 'Дупка на пътя')"><span class="rc-ico">🕳️</span>Дупка</button>
+      <button class="report-cell" onclick="closeSheets(); quickReportSignal('fog', 'Мъгла / Намалена видимост')"><span class="rc-ico">🌫️</span>Мъгла</button>
+      <button class="report-cell" onclick="closeSheets(); quickReportSignal('roadworks', 'Ремонт на пътя')"><span class="rc-ico">🚧</span>Ремонт</button>
       <button class="report-cell" onclick="closeSheets(); quickReportSignal('police', 'Полицейски патрул')"><span class="rc-ico">🚓</span>Полиция</button>
       <button class="report-cell" onclick="closeSheets(); quickReportSignal('hazard', 'Катастрофа')"><span class="rc-ico">💥</span>Катастрофа</button>
       <button class="report-cell" onclick="closeSheets(); quickReportSignal('hazard', 'Опасност / Ремонт на пътя')"><span class="rc-ico">⚠️</span>Опасност</button>
@@ -1038,6 +1044,26 @@
     <div id="nearList" class="near-list"></div>
   </div>
 
+  <div id="fuelSheet" class="sheet sheet-tall">
+    <div class="sheet-grab"></div>
+    <div class="sheet-head"><span>⛽ Бензиностанции</span><button class="sheet-close" onclick="closeSheets()" aria-label="Затвори">✕</button></div>
+    <div class="near-sub" id="fuelAvg">Средни цени за страната се зареждат…</div>
+    <div id="fuelList" class="near-list"></div>
+  </div>
+
+  <div id="tripsSheet" class="sheet sheet-tall">
+    <div class="sheet-grab"></div>
+    <div class="sheet-head"><span>🛣️ История на пътуванията</span><button class="sheet-close" onclick="closeSheets()" aria-label="Затвори">✕</button></div>
+    <div class="near-sub" id="tripsTotals"></div>
+    <div class="near-stats">
+      <div class="near-stat"><b id="tripsTotalKm">0</b><span>км общо</span></div>
+      <div class="near-stat"><b id="tripsCount">0</b><span>пътувания</span></div>
+      <div class="near-stat"><b id="tripsTotalTime">0</b><span>време на път</span></div>
+    </div>
+    <div id="tripsList" class="near-list"></div>
+    <div style="padding:10px 4px"><button class="vote-btn vote-remove" onclick="clearAllTrips()">🗑️ Изчисти всички</button></div>
+  </div>
+
   <div id="friendStrip" class="friend-strip" onclick="openFriendStripTarget()" style="display:none">
     <span id="friendStripArrow" class="friend-strip-arrow">⬆</span>
     <span id="friendStripText" class="friend-strip-text"></span>
@@ -1058,6 +1084,9 @@
           <option value="police">🚓 Полиция / Патрул</option>
           <option value="hazard">🚧 Опасност / Ремонт</option>
           <option value="traffic">🚗 Задръстване / Трафик</option>
+          <option value="pothole">🕳️ Дупка на пътя</option>
+          <option value="fog">🌫️ Мъгла / Намалена видимост</option>
+          <option value="roadworks">🚧 Ремонт на пътя</option>
           <option value="fixed">Стационарна камера</option>
           <option value="section">Секционен контрол (Средна скорост)</option>
         </select>
@@ -1479,7 +1508,7 @@
         return [Math.max(0, Math.min(n - 1, x)), Math.max(0, Math.min(n - 1, y))];
       };
       const urls = [];
-      const CAP = 2200;
+      const CAP = 3200;
       for (let z = 6; z <= 14; z++) {
         const [x0, y1] = tileXY(west, south, z);
         const [x1, y0] = tileXY(east, north, z);
@@ -1487,6 +1516,36 @@
         if (urls.length + cnt > CAP) break;
         for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
           urls.push(tpl.replace('{z}', z).replace('{x}', x).replace('{y}', y));
+        }
+      }
+      // ако има активен маршрут — сваляме и плочки по маршрута (коридор около пътя, на всеки ~3 км)
+      const hasRoute = Array.isArray(activeRouteCoords) && activeRouteCoords.length >= 2;
+      if (hasRoute) {
+        const seen = new Set(urls);
+        const rc = getRouteDistCache(activeRouteCoords);
+        const totalM = rc.total || 0;
+        const samples = [activeRouteCoords[0]];
+        for (let d = 3000; d < totalM; d += 3000) {
+          let lo = 0, hi = rc.cum.length - 1;
+          while (lo < hi) { const mid = (lo + hi) >> 1; if (rc.cum[mid] < d) lo = mid + 1; else hi = mid; }
+          const i = Math.max(1, lo);
+          const c0 = activeRouteCoords[i - 1], c1 = activeRouteCoords[i];
+          const segLen = Math.max(1, rc.cum[i] - rc.cum[i - 1]);
+          const f = Math.min(1, Math.max(0, (d - rc.cum[i - 1]) / segLen));
+          samples.push([c0[0] + (c1[0] - c0[0]) * f, c0[1] + (c1[1] - c0[1]) * f]);
+        }
+        samples.push(activeRouteCoords[activeRouteCoords.length - 1]);
+        for (const spt of samples) {
+          for (let z = 10; z <= 14 && urls.length < CAP; z++) {
+            const [cx, cy] = tileXY(spt[0], spt[1], z);
+            for (let x = cx - 1; x <= cx + 1 && urls.length < CAP; x++) {
+              for (let y = cy - 1; y <= cy + 1 && urls.length < CAP; y++) {
+                const u = tpl.replace('{z}', z).replace('{x}', x).replace('{y}', y);
+                if (!seen.has(u)) { seen.add(u); urls.push(u); }
+              }
+            }
+          }
+          if (urls.length >= CAP) break;
         }
       }
       let done = 0, fail = 0, idx = 0;
@@ -1506,9 +1565,20 @@
         }
       };
       await Promise.all([worker(), worker(), worker(), worker(), worker()]);
+      // стиловете (дневен + нощен) и спрайтовете — за да се отвори картата офлайн
+      try {
+        const styleUrls = [];
+        if (typeof currentMapStyleUrl === 'string' && currentMapStyleUrl) styleUrls.push(currentMapStyleUrl);
+        if (typeof NIGHT_MAP_STYLE === 'string' && NIGHT_MAP_STYLE) styleUrls.push(NIGHT_MAP_STYLE);
+        for (const s of [...styleUrls]) {
+          const base = s.replace(/\/$/, '');
+          styleUrls.push(base + '/sprite.json', base + '/sprite.png', base + '/sprite@2x.png');
+        }
+        for (const su of styleUrls) { try { await fetch(su); } catch (e) {} }
+      } catch (e) {}
       offlineDownloading = false;
       if (btn) btn.textContent = '⬇️ Офлайн карта';
-      alert(`Офлайн картата за района е запазена (${total - fail} от ${total} парчета). Картата около текущото място работи без интернет.`);
+      alert(`Офлайн картата за района е запазена (${total - fail} от ${total} парчета)${hasRoute ? ' + плочки по маршрута' : ''}. Картата, камерите и лимитите работят без интернет. Навигацията (изчисляване на маршрут) иска интернет.`);
     }
 
     const STORAGE_CAMS_KEY = 'bg_radar_cams_v19';
@@ -1518,8 +1588,13 @@
     const STORAGE_LAST_UPDATE_KEY = 'bg_radar_cams_last_update_v1';
     const STORAGE_THEME_MODE_KEY = 'bg_radar_theme_mode_v1';
     const FIREBASE_DB_URL = 'https://bg-radar-default-rtdb.europe-west1.firebasedatabase.app';
-    const TEMPORARY_SIGNAL_TYPES = new Set(['police', 'hazard', 'traffic']);
-    const TEMP_SIGNAL_TTL_MS = 2 * 60 * 60 * 1000;
+    const TEMPORARY_SIGNAL_TYPES = new Set(['police', 'hazard', 'traffic', 'pothole', 'fog', 'roadworks']);
+    // срок на годност по вид сигнал — полицията се мести бързо, опасностите стоят по-дълго
+    function signalTtlMs(type) {
+      if (type === 'police') return 30 * 60 * 1000;   // полиция: 30 мин
+      if (type === 'traffic') return 45 * 60 * 1000;  // трафик: 45 мин
+      return 60 * 60 * 1000;                          // катастрофа, дупка, мъгла, ремонт: 60 мин
+    }
     const REROUTE_DIST_THRESHOLD_M = 90;
     const REROUTE_COOLDOWN_MS = 9000;  // преизчисляване най-много веднъж на 9 сек
     const COMPLETED_SECTION_COOLDOWN_MS = 10 * 60 * 1000;
@@ -1815,7 +1890,7 @@
           ? c.updatedAt
           : (typeof c.createdAt === 'number' && c.createdAt > 0 ? c.createdAt : 0);
         if (!ts) return false;
-        return (now - ts) < TEMP_SIGNAL_TTL_MS;
+        return (now - ts) < signalTtlMs(c.type);
       });
     }
 
@@ -3219,7 +3294,7 @@
             continue;
           }
           const ts = typeof raw.updatedAt === 'number' && raw.updatedAt > 0 ? raw.updatedAt : raw.createdAt;
-          if ((nowTs - ts) >= TEMP_SIGNAL_TTL_MS) {
+          if ((nowTs - ts) >= signalTtlMs(raw.type)) {
             fetch(`${base}/bg_radar_live/${encodeURIComponent(key)}.json`, { method: 'DELETE' }).catch(() => {});
             continue;
           }
@@ -3817,6 +3892,254 @@
       })).catch(() => {});
     }
     refreshMyVoiceIndex();
+
+    // ======== ИСТОРИЯ НА ПЪТУВАНИЯТА (само на телефона, IndexedDB) ========
+    const TRIPS_DB = 'bg_radar_trips';
+    const TRIPS_STORE = 'trips';
+    const TRIPS_MAX = 100;
+    const TRIP_END_IDLE_MS = 5 * 60 * 1000;   // 5 мин без движение = край на пътуването
+    const TRIP_PENDING_KEY = 'bg_radar_pending_trip_v1';
+    let tripsDbPromise = null;
+    let activeTrip = null;   // { startTime, startLat, startLng, endLat, endLng, distanceM, maxSpeed, lastMoveTime }
+
+    function openTripsDb() {
+      if (tripsDbPromise) return tripsDbPromise;
+      tripsDbPromise = new Promise((resolve, reject) => {
+        if (!('indexedDB' in window)) { reject(new Error('no indexedDB')); return; }
+        const req = indexedDB.open(TRIPS_DB, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(TRIPS_STORE)) {
+            db.createObjectStore(TRIPS_STORE, { keyPath: 'id', autoIncrement: true });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error || new Error('idb open failed'));
+      });
+      return tripsDbPromise;
+    }
+
+    function tripsAdd(trip) {
+      return openTripsDb().then(db => new Promise((res, rej) => {
+        let st;
+        try { st = db.transaction(TRIPS_STORE, 'readwrite').objectStore(TRIPS_STORE); } catch (e) { rej(e); return; }
+        const r = st.add(trip);
+        r.onsuccess = () => res(r.result);
+        r.onerror = () => rej(r.error);
+      }));
+    }
+
+    function tripsGetAll() {
+      return openTripsDb().then(db => new Promise((res) => {
+        let st;
+        try { st = db.transaction(TRIPS_STORE, 'readonly').objectStore(TRIPS_STORE); } catch (e) { res([]); return; }
+        const r = st.getAll();
+        r.onsuccess = () => res(r.result || []);
+        r.onerror = () => res([]);
+      })).catch(() => []);
+    }
+
+    function tripsDelete(id) {
+      return openTripsDb().then(db => new Promise((res) => {
+        let st;
+        try { st = db.transaction(TRIPS_STORE, 'readwrite').objectStore(TRIPS_STORE); } catch (e) { res(); return; }
+        const r = st.delete(id);
+        r.onsuccess = () => res();
+        r.onerror = () => res();
+      })).catch(() => {});
+    }
+
+    function tripsClearAll() {
+      return openTripsDb().then(db => new Promise((res) => {
+        let st;
+        try { st = db.transaction(TRIPS_STORE, 'readwrite').objectStore(TRIPS_STORE); } catch (e) { res(); return; }
+        const r = st.clear();
+        r.onsuccess = () => res();
+        r.onerror = () => res();
+      })).catch(() => {});
+    }
+
+    function tripsTrim() {
+      return tripsGetAll().then(all => {
+        if (all.length <= TRIPS_MAX) return;
+        all.sort((a, b) => (a.startTime || 0) - (b.startTime || 0));
+        const extra = all.slice(0, all.length - TRIPS_MAX);
+        return Promise.all(extra.map(t => tripsDelete(t.id)));
+      }).catch(() => {});
+    }
+
+    function reverseGeocodeLabel(lat, lng) {
+      return new Promise((resolve) => {
+        if (!navigator.onLine) { resolve(''); return; }
+        const ctl = new AbortController();
+        const t = setTimeout(() => { try { ctl.abort(); } catch (e) {} resolve(''); }, 8000);
+        fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=10&accept-language=bg`, { signal: ctl.signal })
+          .then(r => r.ok ? r.json() : null)
+          .then(d => {
+            clearTimeout(t);
+            if (!d || !d.address) { resolve(''); return; }
+            const a = d.address;
+            resolve(a.city || a.town || a.village || a.municipality || a.county || a.state || '');
+          })
+          .catch(() => { clearTimeout(t); resolve(''); });
+      });
+    }
+
+    function tripStart(lat, lng, now) {
+      activeTrip = { startTime: now, startLat: lat, startLng: lng, endLat: lat, endLng: lng, distanceM: 0, maxSpeed: 0, lastMoveTime: now };
+    }
+
+    async function tripEnd() {
+      if (!activeTrip) return;
+      const t = activeTrip;
+      activeTrip = null;
+      try { safeStorageSet(TRIP_PENDING_KEY, ''); } catch (e) {}
+      const endTime = Date.now();
+      const durationMs = endTime - t.startTime;
+      if (t.distanceM < 500 || durationMs < 60000) return;   // твърде кратко — не е пътуване
+      const avgKmh = durationMs > 0 ? (t.distanceM / 1000) / (durationMs / 3600000) : 0;
+      const trip = {
+        startTime: t.startTime, endTime,
+        distanceM: Math.round(t.distanceM), durationMs,
+        avgSpeedKmh: Math.round(avgKmh * 10) / 10,
+        maxSpeedKmh: Math.round(t.maxSpeed),
+        startLat: t.startLat, startLng: t.startLng,
+        endLat: t.endLat, endLng: t.endLng,
+        startLabel: '', endLabel: ''
+      };
+      try {
+        const [s, e] = await Promise.all([reverseGeocodeLabel(t.startLat, t.startLng), reverseGeocodeLabel(t.endLat, t.endLng)]);
+        trip.startLabel = s; trip.endLabel = e;
+      } catch (e) {}
+      try { await tripsAdd(trip); tripsTrim(); } catch (e) {}
+    }
+
+    function trackTrip(lat, lng, moved, speedKmh, isMoving, now) {
+      if (simInterval || simStarting) return;   // симулацията не е пътуване
+      if (isMoving) {
+        if (!activeTrip) tripStart(lat, lng, now);
+        activeTrip.endLat = lat;
+        activeTrip.endLng = lng;
+        if (moved > 0) {
+          activeTrip.distanceM += moved;
+          activeTrip.lastMoveTime = now;
+        }
+        if (speedKmh > activeTrip.maxSpeed) activeTrip.maxSpeed = speedKmh;
+        try { safeStorageSet(TRIP_PENDING_KEY, JSON.stringify(activeTrip)); } catch (e) {}
+      }
+      if (activeTrip && now - activeTrip.lastMoveTime > TRIP_END_IDLE_MS) {
+        tripEnd();
+      }
+    }
+
+    // ако приложението е затворено по средата на пътуване — довършваме го при следващо отваряне
+    function recoverPendingTrip() {
+      let raw = null;
+      try { raw = safeStorageGet(TRIP_PENDING_KEY); } catch (e) {}
+      if (!raw) return;
+      let t = null;
+      try { t = JSON.parse(raw); } catch (e) {}
+      try { safeStorageSet(TRIP_PENDING_KEY, ''); } catch (e) {}
+      if (!t || typeof t.startTime !== 'number' || (t.distanceM || 0) < 500) return;
+      const endTime = t.lastMoveTime || t.startTime;
+      if (endTime - t.startTime < 60000) return;
+      const durationMs = endTime - t.startTime;
+      const avgKmh = durationMs > 0 ? ((t.distanceM / 1000) / (durationMs / 3600000)) : 0;
+      const trip = {
+        startTime: t.startTime, endTime,
+        distanceM: Math.round(t.distanceM), durationMs,
+        avgSpeedKmh: Math.round(avgKmh * 10) / 10,
+        maxSpeedKmh: Math.round(t.maxSpeed || 0),
+        startLat: t.startLat, startLng: t.startLng,
+        endLat: t.endLat || t.startLat, endLng: t.endLng || t.startLng,
+        startLabel: '', endLabel: ''
+      };
+      Promise.all([reverseGeocodeLabel(trip.startLat, trip.startLng), reverseGeocodeLabel(trip.endLat, trip.endLng)])
+        .then(([s, e]) => { trip.startLabel = s; trip.endLabel = e; return tripsAdd(trip); })
+        .catch(() => tripsAdd(trip))
+        .then(() => tripsTrim()).catch(() => {});
+    }
+    recoverPendingTrip();
+
+    function tripLabel(t) {
+      const s = t.startLabel || `${t.startLat.toFixed(3)}, ${t.startLng.toFixed(3)}`;
+      const e = t.endLabel || `${t.endLat.toFixed(3)}, ${t.endLng.toFixed(3)}`;
+      return s + ' → ' + e;
+    }
+
+    function fmtTripDate(ts) {
+      try {
+        const d = new Date(ts);
+        return d.toLocaleDateString('bg-BG', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('bg-BG', { hour: '2-digit', minute: '2-digit' });
+      } catch (e) { return ''; }
+    }
+
+    function fmtTripDuration(ms) {
+      const mins = Math.round(ms / 60000);
+      if (mins < 60) return mins + ' мин';
+      const h = Math.floor(mins / 60), m = mins % 60;
+      return m > 0 ? `${h} ч ${m} мин` : `${h} ч`;
+    }
+
+    async function openTripsSheet() {
+      openSheet('tripsSheet');
+      const list = document.getElementById('tripsList');
+      if (list) list.textContent = '';
+      const all = (await tripsGetAll()).sort((a, b) => (b.startTime || 0) - (a.startTime || 0));
+      const totalKm = all.reduce((s, t) => s + (t.distanceM || 0), 0) / 1000;
+      const totalMs = all.reduce((s, t) => s + (t.durationMs || 0), 0);
+      const elKm = document.getElementById('tripsTotalKm');
+      if (elKm) elKm.textContent = totalKm.toFixed(0);
+      const elCnt = document.getElementById('tripsCount');
+      if (elCnt) elCnt.textContent = String(all.length);
+      const elTime = document.getElementById('tripsTotalTime');
+      if (elTime) elTime.textContent = fmtTripDuration(totalMs);
+      const elTot = document.getElementById('tripsTotals');
+      if (elTot) elTot.textContent = all.length ? 'Само на този телефон — нищо не се качва никъде.' : 'Все още няма записани пътувания. Тръгни с колата и пътуването се записва само.';
+      if (!list) return;
+      if (!all.length) {
+        const empty = document.createElement('div');
+        empty.className = 'near-meta';
+        empty.style.padding = '12px 4px';
+        empty.textContent = 'Няма записани пътувания.';
+        list.appendChild(empty);
+        return;
+      }
+      for (const t of all) {
+        const row = document.createElement('div');
+        row.className = 'near-item';
+        row.style.cursor = 'pointer';
+        const badge = document.createElement('div');
+        badge.className = 'near-badge plain';
+        badge.textContent = '🛣️';
+        const text = document.createElement('div');
+        text.className = 'near-text';
+        const title = document.createElement('div');
+        title.className = 'near-title';
+        title.textContent = fmtTripDate(t.startTime) + ' • ' + (t.distanceM / 1000).toFixed(1) + ' км • ' + fmtTripDuration(t.durationMs);
+        const meta = document.createElement('div');
+        meta.className = 'near-meta';
+        meta.textContent = tripLabel(t) + ` • средно ${t.avgSpeedKmh} км/ч • макс ${t.maxSpeedKmh} км/ч`;
+        text.appendChild(title);
+        text.appendChild(meta);
+        const delBtn = document.createElement('button');
+        delBtn.className = 'vote-btn vote-remove';
+        delBtn.textContent = '🗑️';
+        delBtn.addEventListener('click', async (e) => { e.stopPropagation(); await tripsDelete(t.id); openTripsSheet(); });
+        row.append(badge, text, delBtn);
+        row.addEventListener('click', () => {
+          alert(`Пътуване ${fmtTripDate(t.startTime)}\n${tripLabel(t)}\nРазстояние: ${(t.distanceM / 1000).toFixed(1)} км\nВреме: ${fmtTripDuration(t.durationMs)}\nСредна скорост: ${t.avgSpeedKmh} км/ч\nМаксимална скорост: ${t.maxSpeedKmh} км/ч`);
+        });
+        list.appendChild(row);
+      }
+    }
+
+    async function clearAllTrips() {
+      if (!confirm('Да изтрия ли всички записани пътувания?')) return;
+      await tripsClearAll();
+      try { safeStorageSet(TRIP_PENDING_KEY, ''); } catch (e) {}
+      openTripsSheet();
+    }
 
     function playClipFile(url, onOk, onFail) {
       try {
@@ -4546,6 +4869,7 @@
         sendOnlineHeartbeat(true);
         removeMySharedLocation();
         removeMyPublicLocation();
+        try { tripEnd(); } catch (e) {}
       });
       toggleGps(true);
     }
@@ -4644,6 +4968,9 @@
       if (cam.type === 'police') return '🚓';
       if (cam.type === 'hazard') return '🚧';
       if (cam.type === 'traffic') return '🚗';
+      if (cam.type === 'pothole') return '🕳️';
+      if (cam.type === 'fog') return '🌫️';
+      if (cam.type === 'roadworks') return '🚧';
       return cam.limit;
     }
 
@@ -4651,6 +4978,9 @@
       if (cam.type === 'police') return 'Полиция / Патрул';
       if (cam.type === 'hazard') return 'Опасност / Ремонт';
       if (cam.type === 'traffic') return 'Задръстване / Трафик';
+      if (cam.type === 'pothole') return 'Дупка на пътя';
+      if (cam.type === 'fog') return 'Мъгла';
+      if (cam.type === 'roadworks') return 'Ремонт на пътя';
       if (cam.type === 'section') return 'Секционен контрол';
       return 'Стационарна камера';
     }
@@ -5112,6 +5442,7 @@
       prevPosTime = now;
       currentPos = { lat, lng };
       currentSpeed = roundedSpeed;
+      try { trackTrip(lat, lng, moved, roundedSpeed, isActuallyMoving, now); } catch (e) {}
 
       const fixDur = Math.max(0, Math.min(1100, lastFixGap));
       // къде ще е колата до следващата GPS позиция (за да не спира между две позиции)
@@ -5344,7 +5675,7 @@
         banner.classList.toggle('visible', bannerShouldShow);
         if (bannerShouldShow) bannerCamId = nearestCam.id;
         banner.classList.toggle('police-alert', nearestCam.type === 'police');
-        banner.classList.toggle('hazard-alert', nearestCam.type === 'hazard' || nearestCam.type === 'traffic');
+        banner.classList.toggle('hazard-alert', nearestCam.type === 'hazard' || nearestCam.type === 'traffic' || nearestCam.type === 'pothole' || nearestCam.type === 'fog' || nearestCam.type === 'roadworks');
 
         const limitEl = document.getElementById('alertLimit');
         const titleEl = document.getElementById('alertTitle');
@@ -5381,6 +5712,36 @@
           if (lastAlertCamId !== nearestCam.id) {
             lastAlertCamId = nearestCam.id;
             speakBg('Внимание, задръстване напред.', true);
+          }
+          playBeep(false);
+        } else if (nearestCam.type === 'pothole') {
+          limitEl.textContent = '🕳️';
+          titleEl.textContent = 'ДУПКА НА ПЪТЯ';
+          descEl.textContent = nearestCam.desc || 'Дупка на пътя напред';
+          updateHudLimitDisplay(null, !!avgSection);
+          if (lastAlertCamId !== nearestCam.id) {
+            lastAlertCamId = nearestCam.id;
+            speakBg('Внимание, дупка на пътя напред.', true);
+          }
+          playBeep(false);
+        } else if (nearestCam.type === 'fog') {
+          limitEl.textContent = '🌫️';
+          titleEl.textContent = 'МЪГЛА НАПРЕД';
+          descEl.textContent = nearestCam.desc || 'Мъгла, намалена видимост';
+          updateHudLimitDisplay(null, !!avgSection);
+          if (lastAlertCamId !== nearestCam.id) {
+            lastAlertCamId = nearestCam.id;
+            speakBg('Внимание, мъгла напред, намалете скоростта.', true);
+          }
+          playBeep(false);
+        } else if (nearestCam.type === 'roadworks') {
+          limitEl.textContent = '🚧';
+          titleEl.textContent = 'РЕМОНТ НА ПЪТЯ';
+          descEl.textContent = nearestCam.desc || 'Ремонт на пътя напред';
+          updateHudLimitDisplay(null, !!avgSection);
+          if (lastAlertCamId !== nearestCam.id) {
+            lastAlertCamId = nearestCam.id;
+            speakBg('Внимание, ремонт на пътя напред.', true);
           }
           playBeep(false);
         } else {
@@ -5744,11 +6105,253 @@
       }
     }
 
+    // ======== БЕНЗИНОСТАНЦИИ ПО МАРШРУТА (Overpass + цени от шофьори) ========
+    // Честно: няма безплатен публичен източник за цени на всяка бензиностанция в България
+    // (FuelWide изрично не предава българските данни за отделни обекти). Затова:
+    // местата и марките идват от OpenStreetMap (Overpass), средните цени за страната — от
+    // ЕК, Седмичен петролен бюлетин (FuelWide API), а цените на отделните бензиностанции
+    // се докладват от шофьори и се пазят в облака като сигналите, с валидност 24 ч.
+    const FUEL_AVG_URL = 'https://fuelwide.com/api/fuel-prices/bulgaria';
+    const FUEL_PRICE_TTL_MS = 24 * 60 * 60 * 1000;
+    let fuelCache = { t: 0, key: '', items: [] };
+    let fuelAvgCache = { t: 0, data: null };
+    let fuelUserPrices = {};
+    const fuelMarkerMap = new Map();
+
+    async function fetchOverpassJson(query, timeoutMs = 20000) {
+      const deadline = Date.now() + timeoutMs;
+      for (const endpoint of OSM_ENDPOINTS) {
+        if (Date.now() > deadline) break;
+        try {
+          const fetchOpts = {
+            method: 'POST',
+            body: 'data=' + encodeURIComponent(query),
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
+          };
+          const timeoutSig = createTimeoutSignal(Math.min(timeoutMs, Math.max(1000, deadline - Date.now())));
+          if (timeoutSig) fetchOpts.signal = timeoutSig;
+          const res = await fetch(endpoint, fetchOpts);
+          if (!res.ok) continue;
+          let data = null;
+          try { data = await res.json(); } catch (e) { continue; }
+          if (data && data.error) continue;
+          if (!data || !Array.isArray(data.elements)) continue;
+          return data;
+        } catch (e) { continue; }
+      }
+      return null;
+    }
+
+    function fuelBbox() {
+      if (Array.isArray(activeRouteCoords) && activeRouteCoords.length >= 2) {
+        const b = getRouteBBox(activeRouteCoords);
+        return { s: b.minLat - 0.05, w: b.minLng - 0.05, n: b.maxLat + 0.05, e: b.maxLng + 0.05 };
+      }
+      const c = (currentPos && Number.isFinite(currentPos.lat)) ? currentPos : (map ? map.getCenter() : { lat: 42.5, lng: 27.47 });
+      return { s: c.lat - 0.1, w: c.lng - 0.1, n: c.lat + 0.1, e: c.lng + 0.1 };
+    }
+
+    async function loadFuelStations() {
+      const hasRoute = Array.isArray(activeRouteCoords) && activeRouteCoords.length >= 2;
+      const key = hasRoute ? 'r' + (activeDest ? activeDest.lat + ',' + activeDest.lng : '') : 'p' + (currentPos ? Math.round(currentPos.lat * 100) + ',' + Math.round(currentPos.lng * 100) : 'x');
+      if (fuelCache.key === key && Date.now() - fuelCache.t < 10 * 60 * 1000) return fuelCache.items;
+      const b = fuelBbox();
+      const q = `[out:json][timeout:20];(node["amenity"="fuel"](${b.s.toFixed(4)},${b.w.toFixed(4)},${b.n.toFixed(4)},${b.e.toFixed(4)});way["amenity"="fuel"](${b.s.toFixed(4)},${b.w.toFixed(4)},${b.n.toFixed(4)},${b.e.toFixed(4)}););out center tags;`;
+      const data = await fetchOverpassJson(q);
+      if (!data) return null;
+      const items = [];
+      const rc = hasRoute ? getRouteDistCache(activeRouteCoords) : null;
+      for (const el of data.elements) {
+        const lat = el.lat ?? el.center?.lat;
+        const lng = el.lon ?? el.center?.lon;
+        if (typeof lat !== 'number' || typeof lng !== 'number') continue;
+        const tags = el.tags || {};
+        const name = tags.brand || tags.name || tags.operator || 'Бензиностанция';
+        let detourM = null, alongKm = null, distM = null;
+        if (hasRoute) {
+          const cl = findClosestOnPolyline(lat, lng, activeRouteCoords);
+          if (cl) {
+            detourM = Math.round(cl.distMeters);
+            if (detourM > 3000) continue;   // твърде далеч от маршрута — не е „по пътя“
+            alongKm = ((rc.cum[Math.min(cl.segIdx, rc.cum.length - 1)] || 0) / 1000);
+          }
+        } else if (currentPos && Number.isFinite(currentPos.lat)) {
+          distM = getDistanceMeters(currentPos.lat, currentPos.lng, lat, lng);
+        }
+        items.push({ osmId: 'n' + el.id, lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)), name: String(name).slice(0, 60), detourM, alongKm, distM });
+      }
+      items.sort((a, b) => (a.alongKm ?? a.distM ?? 1e12) - (b.alongKm ?? b.distM ?? 1e12));
+      const sliced = items.slice(0, 30);
+      fuelCache = { t: Date.now(), key, items: sliced };
+      return sliced;
+    }
+
+    async function loadFuelUserPrices() {
+      const base = getCleanDbUrl();
+      if (!base) return {};
+      try {
+        const res = await fetch(`${base}/bg_radar_fuel.json`, { signal: createTimeoutSignal(8000) });
+        if (!res.ok) return {};
+        const data = await res.json();
+        return (data && typeof data === 'object') ? data : {};
+      } catch (e) { return {}; }
+    }
+
+    async function reportFuelPrice(osmId, name) {
+      const p95 = prompt(`Цена на бензин А95 в ${name} (€/литър, напр. 1.43):`, '');
+      if (p95 === null) return;
+      const pd = prompt(`Цена на дизел в ${name} (€/литър, напр. 1.76) — остави празно, ако не знаеш:`, '');
+      if (pd === null) return;
+      const v95 = parseFloat(String(p95).replace(',', '.'));
+      const vd = pd.trim() === '' ? null : parseFloat(String(pd).replace(',', '.'));
+      const ok95 = v95 > 0.5 && v95 < 5;
+      const okD = vd !== null && vd > 0.5 && vd < 5;
+      if (!ok95 && !okD) { alert('Невалидна цена. Въведи число като 1.43.'); return; }
+      const base = getCleanDbUrl();
+      if (!base) { alert('Няма връзка със сървъра.'); return; }
+      const rec = { updatedAt: Date.now() };
+      if (ok95) rec.p95 = Math.round(v95 * 1000) / 1000;
+      if (okD) rec.diesel = Math.round(vd * 1000) / 1000;
+      try {
+        await fetch(`${base}/bg_radar_fuel/${encodeURIComponent(osmId)}.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(rec) });
+        fuelUserPrices[osmId] = rec;
+        speakBg('Цената е докладвана. Благодаря!', true);
+        renderFuelList(fuelCache.items || []);
+      } catch (e) { alert('Неуспешно записване.'); }
+    }
+
+    async function loadFuelAvgPrices() {
+      if (fuelAvgCache.data && Date.now() - fuelAvgCache.t < 60 * 60 * 1000) return fuelAvgCache.data;
+      try {
+        const res = await fetch(FUEL_AVG_URL, { signal: createTimeoutSignal(8000) });
+        if (!res.ok) return null;
+        const d = await res.json();
+        const p = d && d.country && d.country.prices;
+        if (!p) return null;
+        const data = { p95: p.petrol95, diesel: p.diesel, lpg: p.lpg, updatedAt: d.updatedAt || '' };
+        fuelAvgCache = { t: Date.now(), data };
+        return data;
+      } catch (e) { return null; }
+    }
+
+    function clearFuelMarkers() {
+      for (const m of fuelMarkerMap.values()) { try { m.remove(); } catch (e) {} }
+      fuelMarkerMap.clear();
+    }
+
+    function showFuelMarkers(items) {
+      if (!map) return;
+      clearFuelMarkers();
+      for (const st of items || []) {
+        const el = document.createElement('div');
+        el.textContent = '⛽';
+        el.style.fontSize = '22px';
+        el.style.textShadow = '0 1px 3px rgba(0,0,0,.6)';
+        const m = new maplibregl.Marker({ element: el }).setLngLat([st.lng, st.lat]).addTo(map);
+        fuelMarkerMap.set(st.osmId, m);
+      }
+    }
+
+    function fuelPriceText(rec) {
+      if (!rec || typeof rec.updatedAt !== 'number' || Date.now() - rec.updatedAt > FUEL_PRICE_TTL_MS) return '';
+      const parts = [];
+      if (typeof rec.p95 === 'number') parts.push('А95 €' + rec.p95.toFixed(2));
+      if (typeof rec.diesel === 'number') parts.push('Дизел €' + rec.diesel.toFixed(2));
+      if (!parts.length) return '';
+      const mins = Math.max(1, Math.round((Date.now() - rec.updatedAt) / 60000));
+      const age = mins < 60 ? `преди ${mins} мин` : `преди ${Math.round(mins / 60)} ч`;
+      return parts.join(' • ') + ` (${age}, от шофьор)`;
+    }
+
+    function renderFuelList(items) {
+      const list = document.getElementById('fuelList');
+      if (!list) return;
+      list.textContent = '';
+      if (!items || !items.length) {
+        const empty = document.createElement('div');
+        empty.className = 'near-meta';
+        empty.style.padding = '12px 4px';
+        empty.textContent = 'Няма бензиностанции по маршрута.';
+        list.appendChild(empty);
+        return;
+      }
+      for (const st of items) {
+        const row = document.createElement('div');
+        row.className = 'near-item';
+        row.style.cursor = 'pointer';
+        const badge = document.createElement('div');
+        badge.className = 'near-badge plain';
+        badge.textContent = '⛽';
+        const text = document.createElement('div');
+        text.className = 'near-text';
+        const title = document.createElement('div');
+        title.className = 'near-title';
+        title.textContent = st.name;
+        const meta = document.createElement('div');
+        meta.className = 'near-meta';
+        const distTxt = (st.alongKm !== null && st.alongKm !== undefined)
+          ? `след ${st.alongKm.toFixed(1)} км по маршрута` + (st.detourM !== null && st.detourM > 150 ? ` • отклонение ${(st.detourM / 1000).toFixed(1)} км` : '')
+          : (st.distM !== null && st.distM !== undefined ? `на ${(st.distM / 1000).toFixed(1)} км от теб` : '');
+        const priceTxt = fuelPriceText(fuelUserPrices[st.osmId]);
+        meta.textContent = [distTxt, priceTxt].filter(Boolean).join(' • ') || 'Натисни за навигация';
+        text.appendChild(title);
+        text.appendChild(meta);
+        const priceBtn = document.createElement('button');
+        priceBtn.className = 'vote-btn';
+        priceBtn.textContent = '💰 Цена';
+        priceBtn.style.marginLeft = '6px';
+        priceBtn.addEventListener('click', (e) => { e.stopPropagation(); reportFuelPrice(st.osmId, st.name); });
+        row.append(badge, text, priceBtn);
+        row.addEventListener('click', () => { closeSheets(); startNavigation(st.lat, st.lng, st.name); });
+        list.appendChild(row);
+      }
+    }
+
+    async function openFuelSheet() {
+      openSheet('fuelSheet');
+      const avgEl = document.getElementById('fuelAvg');
+      const list = document.getElementById('fuelList');
+      if (list) {
+        list.textContent = '';
+        const loading = document.createElement('div');
+        loading.className = 'near-meta';
+        loading.style.padding = '12px 4px';
+        loading.textContent = 'Търся бензиностанции…';
+        list.appendChild(loading);
+      }
+      const [items, avg, prices] = await Promise.all([
+        loadFuelStations(),
+        loadFuelAvgPrices(),
+        loadFuelUserPrices()
+      ]);
+      fuelUserPrices = prices || {};
+      if (avgEl) {
+        if (avg && typeof avg.p95 === 'number') {
+          avgEl.textContent = `Средни цени за страната${avg.updatedAt ? ' (' + String(avg.updatedAt).slice(0, 10) + ')' : ''}: А95 €${avg.p95.toFixed(2)} • Дизел €${avg.diesel ? avg.diesel.toFixed(2) : '—'} • Газ €${avg.lpg ? avg.lpg.toFixed(2) : '—'} — източник: ЕК, Седмичен петролен бюлетин. Цените на отделните бензиностанции са от шофьори.`;
+        } else {
+          avgEl.textContent = 'Цените на отделните бензиностанции са от шофьори — няма официален източник за цени на всяка бензиностанция.';
+        }
+      }
+      if (items === null) {
+        if (list) {
+          list.textContent = '';
+          const err = document.createElement('div');
+          err.className = 'near-meta';
+          err.style.padding = '12px 4px';
+          err.textContent = 'Няма връзка със сървъра за бензиностанции. Провери интернета и опитай пак.';
+          list.appendChild(err);
+        }
+        return;
+      }
+      showFuelMarkers(items);
+      renderFuelList(items);
+    }
+
     function openNearSheet() {
       const here = map && typeof map.getCenter === 'function' ? map.getCenter() : currentPos;
       const lat = here.lat, lng = here.lng;
       const RADIUS = 10000;
-      const TYPE_NAME = { police: 'Полиция', hazard: 'Опасност', traffic: 'Задръстване' };
+      const TYPE_NAME = { police: 'Полиция', hazard: 'Опасност', traffic: 'Задръстване', pothole: 'Дупка', fog: 'Мъгла', roadworks: 'Ремонт' };
       const rows = [];
       for (const cam of cameras) {
         if (canRoadSnap(cam) && !getRoadSnapped(cam)) continue;   // само потвърдени на пътя
@@ -5783,7 +6386,7 @@
         const badge = document.createElement('div');
         const isSpeed = cam.type === 'fixed' || cam.type === 'section';
         badge.className = 'near-badge' + (isSpeed ? '' : ' plain');
-        badge.textContent = isSpeed && cam.limit ? String(cam.limit) : (cam.type === 'police' ? '👮' : cam.type === 'traffic' ? '🚗' : '⚠️');
+        badge.textContent = isSpeed && cam.limit ? String(cam.limit) : (cam.type === 'police' ? '👮' : cam.type === 'traffic' ? '🚗' : cam.type === 'pothole' ? '🕳️' : cam.type === 'fog' ? '🌫️' : cam.type === 'roadworks' ? '🚧' : '⚠️');
         const text = document.createElement('div');
         text.className = 'near-text';
         const title = document.createElement('div');
@@ -6252,6 +6855,7 @@
       activeDest = null;
       availableRoutes = [];
       selectedRouteIdx = 0;
+      try { clearFuelMarkers(); } catch (e) {}
       activeRouteCoords = [];
       routeSegHint = 0;
       routeSegHintCoords = null;
@@ -6349,7 +6953,7 @@
       saveCamsStorage();
       renderCameras(true);
       await pushLiveSignalToCloud(cam, false);
-      const label = type === 'police' ? 'полиция' : (type === 'hazard' ? 'опасност' : 'задръстване');
+      const label = type === 'police' ? 'полиция' : (type === 'hazard' ? 'опасност' : (type === 'traffic' ? 'задръстване' : (type === 'pothole' ? 'дупка' : (type === 'fog' ? 'мъгла' : 'ремонт'))));
       speakBg(`Сигналът за ${label} е добавен.`, true);
     }
 
@@ -6363,7 +6967,10 @@
       const fallbackDesc = type === 'police' ? 'Полицейски патрул'
         : (type === 'hazard' ? 'Опасност / Ремонт на пътя'
         : (type === 'traffic' ? 'Задръстване / Бавен трафик'
-        : (type === 'section' ? 'Секционен контрол (Средна скорост)' : 'Стационарна камера')));
+        : (type === 'pothole' ? 'Дупка на пътя'
+        : (type === 'fog' ? 'Мъгла / Намалена видимост'
+        : (type === 'roadworks' ? 'Ремонт на пътя'
+        : (type === 'section' ? 'Секционен контрол (Средна скорост)' : 'Стационарна камера'))))));
       const desc = document.getElementById('newDesc').value.trim() || fallbackDesc;
 
       let lat = currentPos.lat;
