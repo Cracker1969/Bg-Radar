@@ -1,10 +1,11 @@
 // BG Radar 3D – service worker (офлайн приложение + кеш на картата)
-const VER = 'v51';
+const VER = 'v52';
 const SHELL = 'bgr-shell-' + VER;
 const TILES = 'bgr-tiles-v1';          // не се трие при нова версия
 const MAX_TILE_ENTRIES = 9000;
 const SHELL_URLS = [
   './', './index.html', './manifest.json', './icon.svg', './logo-watermark.png', './audio/manifest.json',
+  './cameras.json', './marks.json', './limits-bg.json', './sections.json',
   'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js',
   'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css'
 ];
@@ -69,9 +70,12 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
 
-  // карта: само плочките (.pbf/.png) се кешират; стилът и спрайтовете минават директно през мрежата
+  // карта: плочките (.pbf/.png), стиловете и спрайтовете (/styles/...) се кешират,
+  // за да работи картата офлайн; глифовете са .pbf и също се кешират
   if (url.hostname.endsWith('openfreemap.org')) {
-    if (/\.(pbf|png)$/i.test(url.pathname) && req.headers.get('range') === null) {
+    if (url.pathname.startsWith('/styles/')) {
+      e.respondWith(cacheFirst(req, SHELL, false).catch(() => fetch(req)));
+    } else if (/\.(pbf|png)$/i.test(url.pathname) && req.headers.get('range') === null) {
       e.respondWith(cacheFirst(req, TILES, true).catch(() => fetch(req)));
     }
     return;
