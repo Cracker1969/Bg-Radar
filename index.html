@@ -5757,15 +5757,19 @@
               announcedStepIdx = nextIdx;
               announceManeuverEarly(st, nextStepDist);
             } else if (routeStarted && announceStage.stage < 2 && nextStepDist <= nearD && nextStepDist > 40) {
-              announceStage.stage = 2;
-              announcedStepIdx = nextIdx;
-              // отблизо предупреждаваме само обикновените завои;
-              // кръговото вече е казано отдалеч
-              if (!isRoundaboutStep) announceManeuverEarly(st, nextStepDist);
+              // кръговото НЕ минава през тези етапи: ако етапът се вдигне тук,
+              // предупреждението на 100 м (stage < 1) никога няма да се чуе
+              if (!isRoundaboutStep) {
+                announceStage.stage = 2;
+                announcedStepIdx = nextIdx;
+                announceManeuverEarly(st, nextStepDist);
+              }
             } else if (routeStarted && announceStage.stage < 1 && nextStepDist <= farD && nextStepDist > nearD) {
-              announceStage.stage = 1;
-              announcedStepIdx = nextIdx;
-              // кръговото се казва на 100 м (по-горе), не отдалеч
+              // същото и отдалеч — кръговото чака своите 100 м, етапът остава 0
+              if (!isRoundaboutStep) {
+                announceStage.stage = 1;
+                announcedStepIdx = nextIdx;
+              }
             }
 
             if (stepMinDist < 45 && nextStepDist > stepMinDist + 22 && nextStepDist > 30) {
@@ -6927,6 +6931,7 @@
       passedStepIdx = (routeSteps[0] && routeSteps[0].maneuver && routeSteps[0].maneuver.type === 'depart') ? 0 : -1;
       stepMinDist = Infinity;
       announceStage = { idx: -1, stage: 0 };
+      exitAnnouncedStepIdx = -1;
       roundaboutState = null;
       offRouteCount = 0;
       routeMaxspeed = parseRouteMaxspeed(route);
