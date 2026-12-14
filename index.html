@@ -4277,7 +4277,6 @@
         a.onerror = fail;
         const p = a.play();
         if (p && p.catch) p.catch(fail);
-        setTimeout(() => { if (!settled && a.paused) fail(); }, 3000);   // файлът не тръгна — падаме към TTS
       } catch (e) { onFail(); }
     }
 
@@ -4338,21 +4337,11 @@
       if (!playable) { ttsSpeak(it.text, done); return; }
       const afterFixed = () => { if (ttsRest) ttsSpeak(ttsRest, done); else done(); };
       const tryFolder = () => {
-        // името на файла може да е различно за женски/мъжки глас
-        // (напр. "male": "speed_cam.webm") — винаги това, което е качено в папката
+        // един точен път, без резервни опити — те правеха застъпване на два гласа
+        // женските клипове са направо в audio/, мъжките в audio/male/
         const fileName = entry[voiceGender] || entry.file;
-        const baseFile = /^(roundabout|exit)_\d+\.mp3$/.test(fileName) ? 'roundabout.mp3' : null;
-        const tryBase = () => {
-          if (baseFile && baseFile !== fileName) {
-            playClipFile(`./audio/${voiceGender}/${baseFile}`, afterFixed, () =>
-              playClipFile(`./audio/${baseFile}`, afterFixed, () => ttsSpeak(it.text, done)));
-          } else ttsSpeak(it.text, done);
-        };
-        playClipFile(`./audio/${voiceGender}/${fileName}`, afterFixed, () => {
-          // женските клипове може да са качени направо в audio/ (без подпапка)
-          if (voiceGender === 'female') playClipFile(`./audio/${fileName}`, afterFixed, tryBase);
-          else tryBase();
-        });
+        const url = voiceGender === 'female' ? `./audio/${fileName}` : `./audio/male/${fileName}`;
+        playClipFile(url, afterFixed, () => ttsSpeak(it.text, done));
       };
       if (useMyVoice && myVoiceIndex[it.clipKey]) {
         getMyRecording(it.clipKey).then(blob => {
