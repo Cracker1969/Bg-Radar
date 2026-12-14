@@ -4309,7 +4309,11 @@
         // името на файла може да е различно за женски/мъжки глас
         // (напр. "male": "speed_cam.webm") — винаги това, което е качено в папката
         const fileName = entry[voiceGender] || entry.file;
-        playClipFile(`./audio/${voiceGender}/${fileName}`, afterFixed, () => ttsSpeak(it.text, done));
+        playClipFile(`./audio/${voiceGender}/${fileName}`, afterFixed, () => {
+          // женските клипове може да са качени направо в audio/ (без подпапка)
+          if (voiceGender === 'female') playClipFile(`./audio/${fileName}`, afterFixed, () => ttsSpeak(it.text, done));
+          else ttsSpeak(it.text, done);
+        });
       };
       if (useMyVoice && myVoiceIndex[it.clipKey]) {
         getMyRecording(it.clipKey).then(blob => {
