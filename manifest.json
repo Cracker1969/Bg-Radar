@@ -1,16 +1,109 @@
 {
-  "name": "BG Radar 3D - Пътни Камери",
-  "short_name": "BG радар",
-  "description": "Радар детектор за стационарни камери, триноги, полиция и секционен контрол в България с GPS в реално време.",
-  "start_url": "./",
-  "scope": "./",
-  "display": "standalone",
-  "orientation": "any",
-  "background_color": "#0f172a",
-  "theme_color": "#0f172a",
-  "icons": [
-    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  "clips": {
+    "arrive": {
+      "file": "arrive.mp3",
+      "text": "Пристигнахте в крайната точка."
+    },
+    "avg_end": {
+      "file": "avg_end.mp3",
+      "text": "Край на зоната за средна скорост."
+    },
+    "avg_speed": {
+      "file": "avg_speed.mp3",
+      "prefix": "Внимание, секционен контрол,",
+      "say": "Внимание, секционен контрол"
+    },
+    "fog": {
+      "file": "fog.mp3",
+      "text": "Внимание, мъгла напред, намалете скоростта."
+    },
+    "gps_lost": {
+      "file": "gps_lost.mp3",
+      "text": "Няма GPS сигнал."
+    },
+    "hazard": {
+      "file": "hazard.mp3",
+      "text": "Внимание, опасност на пътя."
+    },
+    "keep_left": {
+      "file": "keep_left.mp3",
+      "text": "Сега, леко вляво."
+    },
+    "keep_right": {
+      "file": "keep_right.mp3",
+      "text": "Сега, леко надясно."
+    },
+    "nav_start": {
+      "file": "nav_start.mp3",
+      "text": "Навигацията започна."
+    },
+    "overspeed": {
+      "file": "overspeed.mp3",
+      "text": "Намали скоростта, превишаваш лимита."
+    },
+    "police": {
+      "file": "police.mp3",
+      "text": "Внимание, полицейски патрул напред."
+    },
+    "pothole": {
+      "file": "pothole.mp3",
+      "text": "Внимание, дупка на пътя напред."
+    },
+    "recalculated": {
+      "file": "recalculated.mp3",
+      "text": "Маршрутът е преизчислен."
+    },
+    "recalculating": {
+      "file": "recalculating.mp3",
+      "text": "Преизчислявам маршрута."
+    },
+    "roadworks": {
+      "file": "roadworks.mp3",
+      "text": "Внимание, ремонт на пътя напред."
+    },
+    "roundabout": {
+      "file": "roundabout.mp3",
+      "prefix": "Сега, на кръговото вземете ",
+      "say": "Сега, на кръговото вземете"
+    },
+    "sharp_left": {
+      "file": "sharp_left.mp3",
+      "text": "Сега, рязко наляво."
+    },
+    "sharp_right": {
+      "file": "sharp_right.mp3",
+      "text": "Сега, рязко надясно."
+    },
+    "speed_cam": {
+      "file": "speed_cam.mp3",
+      "prefix": "Внимание, камера за скорост,",
+      "say": "Внимание, камера за скорост"
+    },
+    "straight": {
+      "file": "straight.mp3",
+      "text": "Сега, направо."
+    },
+    "traffic": {
+      "file": "traffic.mp3",
+      "text": "Внимание, задръстване напред."
+    },
+    "turn_left": {
+      "file": "turn_left.mp3",
+      "text": "Сега, наляво."
+    },
+    "turn_right": {
+      "file": "turn_right.mp3",
+      "text": "Сега, надясно."
+    },
+    "uturn": {
+      "file": "uturn.mp3",
+      "text": "Сега, обърнете."
+    }
+  },
+  "note": "Всеки клип е един файл с една фраза. Полета: file = име на файла по подразбиране; female/male = име, ако за този пол файлът е друг (напр. мъжкият запис е .webm, а женският .mp3) — приложението пуска точно това, което е качено в папката. text = фразата трябва да съвпада дословно с това, което казва записът; prefix = записът казва началото, а останалото (числото) се договаря от TTS. Липсващ запис = TTS, приложението никога не се чупи.",
+  "version": 1,
+  "voices": [
+    "female",
+    "male"
   ]
 }
