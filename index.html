@@ -4449,6 +4449,33 @@
       return 'straight';
     }
 
+    // точният текст на записа за маневрата — за ранно предупреждение
+    // със записания глас, когато роботът е изключен
+    function clipTextForStep(step) {
+      const key = getClipForStep(step);
+      const ord = ['първия', 'втория', 'третия', 'четвъртия', 'петия', 'шестия'];
+      const texts = {
+        turn_left: 'Сега, наляво.', turn_right: 'Сега, надясно.',
+        keep_left: 'Сега, леко вляво.', keep_right: 'Сега, леко надясно.',
+        sharp_left: 'Сега, рязко наляво.', sharp_right: 'Сега, рязко надясно.',
+        uturn: 'Сега, обърнете.', straight: 'Сега, направо.',
+        arrive: 'Пристигнахте в крайната точка.'
+      };
+      const m = /^roundabout_(\d)$/.exec(key);
+      if (m) return `Сега, на кръговото вземете ${ord[Number(m[1]) - 1]} изход.`;
+      return texts[key] || null;
+    }
+
+    function announceManeuverEarly(st, distM) {
+      // с робот: казва разстоянието; без робот: записът предупреждава рано
+      if (robotVoiceEnabled) {
+        speakBg(`След ${spokenDistance(distM)}, ${spokenManeuver(st)}.`, true);
+        return;
+      }
+      const text = clipTextForStep(st);
+      if (text) speakBg(text, true, getClipForStep(st));
+    }
+
     // --- екран „Запиши глас“: запис с микрофона направо в приложението ---
     let mediaRecorder = null;
     let mediaChunks = [];
@@ -5722,14 +5749,14 @@
                 const dStepToAfter = getDistanceMeters(st.maneuver.location[1], st.maneuver.location[0], afterLoc[1], afterLoc[0]);
                 speakBg(`След това ${spokenManeuver(afterSt)}, след ${spokenDistance(dStepToAfter)}.`);
               }
-            } else if (false && routeStarted && announceStage.stage < 2 && nextStepDist <= nearD && nextStepDist > 40) {
+            } else if (routeStarted && announceStage.stage < 2 && nextStepDist <= nearD && nextStepDist > 40) {
               announceStage.stage = 2;
               announcedStepIdx = nextIdx;
-              speakBg(`След ${spokenDistance(nextStepDist)}, ${spoken}.`, true);
+              announceManeuverEarly(st, nextStepDist);
             } else if (routeStarted && announceStage.stage < 1 && nextStepDist <= farD && nextStepDist > nearD) {
               announceStage.stage = 1;
               announcedStepIdx = nextIdx;
-              speakBg(`След ${spokenDistance(nextStepDist)}, ${spoken}.`, true);
+              announceManeuverEarly(st, nextStepDist);
             }
 
             if (stepMinDist < 45 && nextStepDist > stepMinDist + 22 && nextStepDist > 30) {
@@ -5741,6 +5768,12 @@
                 const ip = ints[Math.min(st.maneuver.exit, ints.length - 1)];
                 if (ip && Array.isArray(ip.location)) {
                   roundaboutState = { lng: ip.location[0], lat: ip.location[1], exit: st.maneuver.exit, t: Date.now() };
+                  // казваме изхода веднага щом влезе в кръговото,
+                  // не чак при самия изход
+                  const ord = ['първия', 'втория', 'третия', 'четвъртия', 'петия', 'шестия'];
+                  if (st.maneuver.exit >= 1 && st.maneuver.exit <= 6) {
+                    speakBg(`Излезте от кръговото на ${ord[st.maneuver.exit - 1]} изход.`, true, 'exit_' + st.maneuver.exit);
+                  }
                 }
               }
             }
