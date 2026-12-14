@@ -3917,18 +3917,9 @@
     function loadAudioManifest() {
       if (audioManifestLoaded) return Promise.resolve(audioManifest);
       if (audioManifestLoading) return audioManifestLoading;
-      // списъкът може да е в audio/ или в главната папка — четем и двата
-      // и взимаме този с повече команди
-      const fetchClips = url => fetch(url, { cache: 'no-store' })
+      audioManifestLoading = fetch('./audio/manifest.json', { cache: 'no-store' })
         .then(r => { if (!r.ok) throw new Error('no manifest'); return r.json(); })
-        .then(j => (j && j.clips) || {})
-        .catch(() => ({}));
-      audioManifestLoading = Promise.all([fetchClips('./audio/manifest.json'), fetchClips('./manifest.json')])
-        .then(([a, b]) => {
-          audioManifest = Object.keys(b).length > Object.keys(a).length ? b : a;
-          audioManifestLoaded = true;
-          return audioManifest;
-        })
+        .then(j => { audioManifest = (j && j.clips) || {}; audioManifestLoaded = true; return audioManifest; })
         .catch(() => { audioManifest = {}; audioManifestLoaded = true; return audioManifest; });
       return audioManifestLoading;
     }
@@ -4318,11 +4309,7 @@
         // името на файла може да е различно за женски/мъжки глас
         // (напр. "male": "speed_cam.webm") — винаги това, което е качено в папката
         const fileName = entry[voiceGender] || entry.file;
-        playClipFile(`./audio/${voiceGender}/${fileName}`, afterFixed, () => {
-          // женските клипове може да са качени направо в audio/ (без подпапка)
-          if (voiceGender === 'female') playClipFile(`./audio/${fileName}`, afterFixed, () => ttsSpeak(it.text, done));
-          else ttsSpeak(it.text, done);
-        });
+        playClipFile(`./audio/${voiceGender}/${fileName}`, afterFixed, () => ttsSpeak(it.text, done));
       };
       if (useMyVoice && myVoiceIndex[it.clipKey]) {
         getMyRecording(it.clipKey).then(blob => {
