@@ -1940,6 +1940,7 @@
     let routeMaxspeed = null, routeFullCoords = null, limitSegHint = 0, limitFullScanT = 0;
     let lastGpsAccuracy = 30, offRouteCount = 0, lastRerouteSpeakT = 0;
     let roundaboutState = null;
+    let exitAnnouncedStepIdx = -1;
     let announceStage = { idx: -1, stage: 0 };
     let roadLimitCache = { lat: 0, lng: 0, val: null, t: 0 }, roadLimitBusy = false, roadLimitTryT = 0;
     let lastSignLimit = null;
@@ -5742,6 +5743,12 @@
             const nearD = currentSpeed >= 95 ? 500 : (currentSpeed >= 55 ? 250 : 130);
             const spoken = spokenManeuver(st);
             const isRoundaboutStep = st.maneuver?.type === 'roundabout' || st.maneuver?.type === 'rotary';
+            if (routeStarted && isRoundaboutStep && nextStepDist <= 25 && exitAnnouncedStepIdx !== nextIdx && st.maneuver?.exit >= 1 && st.maneuver.exit <= 6) {
+              // изходът се казва веднага при навлизане, без да чакаме отдалечаване
+              exitAnnouncedStepIdx = nextIdx;
+              const ord = ['първия', 'втория', 'третия', 'четвъртия', 'петия', 'шестия'];
+              speakBg(`Излезте от кръговото на ${ord[st.maneuver.exit - 1]} изход.`, true, 'exit_' + st.maneuver.exit);
+            }
             if (routeStarted && announceStage.stage < 3 && nextStepDist <= 40) {
               announceStage.stage = 3;
               announcedStepIdx = nextIdx;
@@ -5781,12 +5788,7 @@
                 const ip = ints[Math.min(st.maneuver.exit, ints.length - 1)];
                 if (ip && Array.isArray(ip.location)) {
                   roundaboutState = { lng: ip.location[0], lat: ip.location[1], exit: st.maneuver.exit, t: Date.now() };
-                  // казваме изхода веднага щом влезе в кръговото,
-                  // не чак при самия изход
-                  const ord = ['първия', 'втория', 'третия', 'четвъртия', 'петия', 'шестия'];
-                  if (st.maneuver.exit >= 1 && st.maneuver.exit <= 6) {
-                    speakBg(`Излезте от кръговото на ${ord[st.maneuver.exit - 1]} изход.`, true, 'exit_' + st.maneuver.exit);
-                  }
+                  // изходът вече е казан при навлизане (25 м)
                 }
               }
             }
