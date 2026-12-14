@@ -919,6 +919,7 @@
     <div class="sheet-list">
       <button id="btnSound" class="sheet-item" onclick="toggleSound()">🔊 Звук: ВКЛ</button>
       <button id="btnVoiceGender" class="sheet-item" onclick="toggleVoiceGender()">👩 Глас: Жена</button>
+      <button id="btnRobotVoice" class="sheet-item" onclick="toggleRobotVoice()">🤖 Роботски глас: ИЗКЛ</button>
       <button id="btnVoiceTest" class="sheet-item" onclick="testVoice()">▶ Проба на гласа</button>
       <button class="sheet-item" onclick="openMyVoiceSheet()">🎙️ Запиши глас ›</button>
     </div>
@@ -1917,6 +1918,7 @@
     let soundEnabled = true;
     let voiceGender = safeStorageGet('bg_radar_voice_gender') || 'female';
     let useMyVoice = safeStorageGet('bg_radar_voice_my') === '1';   // „Моят глас“ — записи от телефона
+    let robotVoiceEnabled = safeStorageGet('bg_radar_robot_voice') === '1';   // по подразбиране ИЗКЛ — говори само записаният глас
     let currentAudioObj = null;
     let themeMode = safeStorageGet(STORAGE_THEME_MODE_KEY) || 'auto';
     let nightMode = false;
@@ -3850,6 +3852,20 @@
       }
     }
 
+    function updateRobotVoiceButton() {
+      const btn = document.getElementById('btnRobotVoice');
+      if (btn) btn.textContent = robotVoiceEnabled ? '🤖 Роботски глас: ВКЛ' : '🤖 Роботски глас: ИЗКЛ';
+    }
+
+    function toggleRobotVoice() {
+      robotVoiceEnabled = !robotVoiceEnabled;
+      safeStorageSet('bg_radar_robot_voice', robotVoiceEnabled ? '1' : '0');
+      updateRobotVoiceButton();
+      if (!robotVoiceEnabled && 'speechSynthesis' in window) {
+        try { window.speechSynthesis.cancel(); } catch (e) {}
+      }
+    }
+
     function updateVoiceGenderButton() {
       const btn = document.getElementById('btnVoiceGender');
       if (!btn) return;
@@ -3917,9 +3933,18 @@
     function loadAudioManifest() {
       if (audioManifestLoaded) return Promise.resolve(audioManifest);
       if (audioManifestLoading) return audioManifestLoading;
-      audioManifestLoading = fetch('./audio/manifest.json', { cache: 'no-store' })
+      // списъкът може да е в audio/ или в главната папка — четем и двата
+      // и взимаме този с повече команди
+      const fetchClips = url => fetch(url, { cache: 'no-store' })
         .then(r => { if (!r.ok) throw new Error('no manifest'); return r.json(); })
-        .then(j => { audioManifest = (j && j.clips) || {}; audioManifestLoaded = true; return audioManifest; })
+        .then(j => (j && j.clips) || {})
+        .catch(() => ({}));
+      audioManifestLoading = Promise.all([fetchClips('./audio/manifest.json'), fetchClips('./manifest.json')])
+        .then(([a, b]) => {
+          audioManifest = Object.keys(b).length > Object.keys(a).length ? b : a;
+          audioManifestLoaded = true;
+          return audioManifest;
+        })
         .catch(() => { audioManifest = {}; audioManifestLoaded = true; return audioManifest; });
       return audioManifestLoading;
     }
@@ -4260,6 +4285,8 @@
     }
 
     function ttsSpeak(text, onDone) {
+      // роботът е изключен по подразбиране: числа и текст без запис не се казват
+      if (!robotVoiceEnabled) { onDone(); return; }
       if (!('speechSynthesis' in window) || !text) { onDone(); return; }
       try {
         unlockAudio();
@@ -4309,7 +4336,11 @@
         // името на файла може да е различно за женски/мъжки глас
         // (напр. "male": "speed_cam.webm") — винаги това, което е качено в папката
         const fileName = entry[voiceGender] || entry.file;
-        playClipFile(`./audio/${voiceGender}/${fileName}`, afterFixed, () => ttsSpeak(it.text, done));
+        playClipFile(`./audio/${voiceGender}/${fileName}`, afterFixed, () => {
+          // женските клипове може да са качени направо в audio/ (без подпапка)
+          if (voiceGender === 'female') playClipFile(`./audio/${fileName}`, afterFixed, () => ttsSpeak(it.text, done));
+          else ttsSpeak(it.text, done);
+        });
       };
       if (useMyVoice && myVoiceIndex[it.clipKey]) {
         getMyRecording(it.clipKey).then(blob => {
@@ -4377,6 +4408,13 @@
         document.getElementById('btnSound').textContent = '🔊 Звук: ВКЛ';
       }
       unlockAudio();
+      if (!robotVoiceEnabled) {
+        // проба със записания глас, без робота
+        speechQueue = [];
+        interruptSpeech();
+        speakBg('Внимание, камера за скорост, ограничение 90 километра в час.', true, 'speed_cam');
+        return;
+      }
       const who = voiceGender === 'male' ? 'мъжкия глас' : 'женския глас';
       speakWithTts(`Проба на ${who}. Внимание, камера за скорост, ограничение 90 километра в час, след 400 метра.`);
     }
@@ -4385,7 +4423,11 @@
       const type = step.maneuver?.type || '';
       const mod = (step.maneuver?.modifier || '').toLowerCase();
       if (type === 'arrive') return 'arrive';
-      if (type === 'roundabout' || type === 'rotary' || type === 'exit roundabout' || type === 'exit rotary') return 'roundabout';
+      if (type === 'roundabout' || type === 'rotary') {
+        const ex = step.maneuver?.exit;
+        return ex >= 1 && ex <= 6 ? 'roundabout_' + ex : 'roundabout';
+      }
+      if (type === 'exit roundabout' || type === 'exit rotary') return 'roundabout';
       if (mod.includes('uturn')) return 'uturn';
       if (mod.includes('slight left')) return 'keep_left';
       if (mod.includes('sharp left')) return 'sharp_left';
@@ -4782,6 +4824,7 @@
       syncViewportHeight();
       applyThemeMode(true);
       updateVoiceGenderButton();
+      updateRobotVoiceButton();
       updateShareButtonUI();
       updatePublicShareButtonUI();
       if ('speechSynthesis' in window && typeof window.speechSynthesis.getVoices === 'function') {
@@ -5696,7 +5739,8 @@
         if (roundaboutState) {
           const dr = getDistanceMeters(lat, lng, roundaboutState.lat, roundaboutState.lng);
           if (dr <= 75) {
-            speakBg(`Излезте от кръговото на този ${ORD_BG[roundaboutState.exit - 1] ? ORD_BG[roundaboutState.exit - 1].replace(/ия$/, 'и') : ''} изход.`.replace('  ', ' '), true);
+            speakBg(`Излезте от кръговото на ${ORD_BG[roundaboutState.exit - 1] || ''} изход.`.replace('  ', ' '), true,
+              roundaboutState.exit >= 1 && roundaboutState.exit <= 6 ? 'exit_' + roundaboutState.exit : null);
             roundaboutState = null;
           } else if (Date.now() - roundaboutState.t > 90000) {
             roundaboutState = null;
