@@ -4393,7 +4393,7 @@
         if (clipTalking) { try { currentAudioObj.pause(); } catch (e) {} }
         done();
       };
-      tm = setTimeout(watch, Math.min(3500 + words * 650, 5000));
+      tm = setTimeout(watch, Math.max(6000, Math.min(3500 + words * 650, 8000)));
       playSpeechItem(it, done);
     }
 
@@ -4404,8 +4404,11 @@
       lastSpokenKey = text;
       lastSpokenTime = now;
 
-      const prio = /^(Сега|Внимание|Преизчислявам|Пристигнахте)/.test(text) || clipKey === 'police' ? 2 : 1;
+      const prio = /^(Сега|Внимание|Преизчислявам|Пристигнахте|Излезте)/.test(text) || clipKey === 'police' ? 2 : 1;
       speechQueue = speechQueue.filter(q => q.text !== text);
+      if (/^exit_\d$/.test(clipKey || '')) {
+        speechQueue = speechQueue.filter(q => !/^roundabout/.test(q.clipKey || ''));
+      }
       speechQueue.push({ text, clipKey: clipKey || null, prio, t: now });
       if (speechQueue.length > 4) speechQueue = speechQueue.sort((x, y) => (y.prio - x.prio) || (y.t - x.t)).slice(0, 4);
       // спешно съобщение прекъсва само информативно
