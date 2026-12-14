@@ -5755,6 +5755,11 @@
                 const dStepToAfter = getDistanceMeters(st.maneuver.location[1], st.maneuver.location[0], afterLoc[1], afterLoc[0]);
                 speakBg(`След това ${spokenManeuver(afterSt)}, след ${spokenDistance(dStepToAfter)}.`);
               }
+            } else if (routeStarted && isRoundaboutStep && announceStage.stage < 1 && nextStepDist <= 100) {
+              // кръговото се казва на 100 м преди него, не отдалеч
+              announceStage.stage = 1;
+              announcedStepIdx = nextIdx;
+              announceManeuverEarly(st, nextStepDist);
             } else if (routeStarted && announceStage.stage < 2 && nextStepDist <= nearD && nextStepDist > 40) {
               announceStage.stage = 2;
               announcedStepIdx = nextIdx;
@@ -5764,8 +5769,7 @@
             } else if (routeStarted && announceStage.stage < 1 && nextStepDist <= farD && nextStepDist > nearD) {
               announceStage.stage = 1;
               announcedStepIdx = nextIdx;
-              // отдалеч предупреждаваме само за кръгово
-              if (isRoundaboutStep) announceManeuverEarly(st, nextStepDist);
+              // кръговото се казва на 100 м (по-горе), не отдалеч
             }
 
             if (stepMinDist < 45 && nextStepDist > stepMinDist + 22 && nextStepDist > 30) {
