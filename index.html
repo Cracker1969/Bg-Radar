@@ -2104,7 +2104,9 @@
         roadLimitBusy = true;
         roadLimitTryT = now;
         const q = `[out:json][timeout:8];way(around:25,${lat.toFixed(6)},${lng.toFixed(6)})["highway"];out tags geom 8;is_in(${lat.toFixed(6)},${lng.toFixed(6)});area._["landuse"~"residential|commercial|retail|industrial"];out tags 1;way(around:45,${lat.toFixed(6)},${lng.toFixed(6)})["building"];out count;`;
-        const endpoints = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+        // същите проверени сървъри като за камерите (OSM_ENDPOINTS);
+        // kumi е старото име на private.coffee и връща HTML грешка
+        const endpoints = OSM_ENDPOINTS;
         (async () => {
           for (const ep of endpoints) {
             try {
@@ -2112,7 +2114,10 @@
                 method: 'POST',
                 body: 'data=' + encodeURIComponent(q),
                 headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                signal: createTimeoutSignal(6000)
+                // private.coffee е бърз, когато работи; overpass-api.de
+                // отговаряше за ~28 сек. (13.12.2026 вечер) — с 6 сек.
+                // таймаут лимитът никога не идваше от него
+                signal: createTimeoutSignal(ep === OSM_ENDPOINTS[0] ? 8000 : 35000)
               });
               if (!r.ok) continue;
               const d = await r.json();
@@ -2121,7 +2126,7 @@
               return;
             } catch (e) {}
           }
-        })().finally(() => { roadLimitBusy = false; });
+        })().finally(() => { roadLimitBusy = false; roadLimitTryT = Date.now(); });
       }
       if (near) return roadLimitCache.val;
       // докато чакаме нови данни (заявка в ход или тротъл), показваме
@@ -3406,15 +3411,31 @@
       await loadBulgariaOsmCameras(true);
     }
 
-    // Само сървъри, проверени с реална заявка за България (13.12.2026):
-    // overpass.private.coffee връща камери за района на Бургас (21 бр.),
-    // макар и с прекъсвания на бекенда. Останалите публични инстанции
-    // тогава не работеха: overpass-api.de (+lz4/z) връща 406,
-    // overpass.kumi.systems — HTML грешка (свалена база), mail.ru/ru/nchc —
-    // недостъпни. overpass.osm.ch е САМО за Швейцария: връща валиден, но
-    // празен отговор за България и тровеше кеша с „OSM (0)“ — затова е махнат.
+    // Само сървъри, проверени с реална заявка за България (13.12.2026 вечер,
+    // bbox около Бургас, Origin cracker1969.github.io, CORS * при всички долу):
+    // 1) overpass.private.coffee — бърз, когато работи (21 камери за Бургас
+    //    по-рано същия ден), но бекендът му пада: връща HTTP 200 с HTML
+    //    грешка вместо JSON. Когато е долу, се проваля бързо (<1 сек.) и
+    //    минаваме нататък. overpass.kumi.systems е старото му име — същата
+    //    грешка, затова не е в списъка.
+    // 2) overpass-api.de и 3) lz4.overpass-api.de — работят и връщат камери
+    //    (22 за bbox-а, 81 за цяла България), но са бавни: ~28 сек. за
+    //    районната заявка, ~43 сек. за цялата страна. Затова таймаутите
+    //    долу са вдигнати над тези времена — с 15 сек. приложението се
+    //    отказваше преди отговора и показваше „OSM (0)“. z.overpass-api.de
+    //    също отговори веднъж (37 сек.), но после даде 502 — не е в списъка.
+    // Не работят за нас: maps.vk.com (таймаут), maps.mail.ru (504),
+    // overpass.openstreetmap.ru и overpass.nchc.org.tw (затворена връзка),
+    // overpass.openstreetmap.fr (403, само whitelist). overpass.osm.ch е
+    // САМО за Швейцария: валиден, но празен отговор за България — никога
+    // да не се връща в списъка, той тровеше кеша с „OSM (0)“.
+    // Освен това OSM камерите за цяла България са вградени и в cameras.json,
+    // така че предупрежденията не зависят само от жив Overpass сървър;
+    // живото теглене служи за обновяване с нови камери.
     const OSM_ENDPOINTS = [
-      'https://overpass.private.coffee/api/interpreter'
+      'https://overpass.private.coffee/api/interpreter',
+      'https://overpass-api.de/api/interpreter',
+      'https://lz4.overpass-api.de/api/interpreter'
     ];
     const OSM_BBOX_HALF_LAT = 0.9;   // ~100 км около колата
     const OSM_BBOX_HALF_LNG = 1.2;   // ~100 км около колата
@@ -3498,7 +3519,7 @@
       const n = (lat + OSM_BBOX_HALF_LAT).toFixed(4);
       const e = (lng + OSM_BBOX_HALF_LNG).toFixed(4);
       return `
-        [out:json][timeout:20];
+        [out:json][timeout:30];
         (
           node["highway"="speed_camera"](${s},${w},${n},${e});
           way["highway"="speed_camera"](${s},${w},${n},${e});
@@ -3512,7 +3533,7 @@
 
     function osmCountryQuery() {
       return `
-        [out:json][timeout:25];
+        [out:json][timeout:60];
         area["ISO3166-1"="BG"][admin_level=2]->.bg;
         (
           node["highway"="speed_camera"](area.bg);
@@ -3573,7 +3594,9 @@
       // 1) Бърза заявка за района около колата (~100 км) — малкият обем минава
       // през публичните сървъри далеч по-надеждно от заявка за цяла България.
       const cachedRawNow = safeStorageGet(STORAGE_OSM_KEY);
-      const bboxRes = await queryOverpass(osmBboxQuery(qLat, qLng), 15000, Date.now() + 45000);
+      // 45 сек. на опит: overpass-api.de отговаряше за ~28 сек. (13.12.2026
+      // вечер) и с 15 сек. таймаут камерите никога не идваха — „OSM (0)“
+      const bboxRes = await queryOverpass(osmBboxQuery(qLat, qLng), 45000, Date.now() + 120000);
       if (bboxRes.items !== null) {
         const merged = buildOsmCache(cachedRawNow, bboxRes.items, qLat, qLng, force ? 150000 : null);
         safeStorageSet(STORAGE_OSM_KEY, JSON.stringify({ ts: Date.now(), lat: qLat, lng: qLng, items: merged }));
@@ -3592,7 +3615,7 @@
       // 2) Ако поне един сървър отговори (мрежа има), но районната заявка не мина —
       // един опит за цяла България като резерва.
       if (bboxRes.reachable) {
-        const countryRes = await queryOverpass(osmCountryQuery(), 30000, Date.now() + 30000);
+        const countryRes = await queryOverpass(osmCountryQuery(), 60000, Date.now() + 120000);
         if (countryRes.items !== null && countryRes.items.length > 0) {
           const merged = buildOsmCache(cachedRawNow, countryRes.items, qLat, qLng, force ? Infinity : null);
           safeStorageSet(STORAGE_OSM_KEY, JSON.stringify({ ts: Date.now(), lat: qLat, lng: qLng, items: merged }));
@@ -6179,7 +6202,7 @@
     let fuelUserPrices = {};
     const fuelMarkerMap = new Map();
 
-    async function fetchOverpassJson(query, timeoutMs = 20000) {
+    async function fetchOverpassJson(query, timeoutMs = 60000) {
       const deadline = Date.now() + timeoutMs;
       let sawEmpty = false;
       for (const endpoint of OSM_ENDPOINTS) {
