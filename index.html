@@ -1354,7 +1354,7 @@
       openSheet('markSheet');
     }
     function markHere(type, v) {
-      if (!currentPos || !Number.isFinite(currentPos.lat)) { speakBg('Няма GPS сигнал.', true); return; }
+      if (!currentPos || !Number.isFinite(currentPos.lat)) { speakBg('Няма GPS сигнал.', true, 'gps_lost'); return; }
       const m = { type, lat: Number(currentPos.lat.toFixed(6)), lng: Number(currentPos.lng.toFixed(6)), v, t: new Date().toISOString(), desc: type === 'camera' ? `Камера ${v} (маркирана)` : `Лимит ${v} (маркиран)` };
       const list = loadMarks();
       list.push(m);
@@ -3564,6 +3564,14 @@
       return out.slice(-2000);
     }
 
+    // Брой OSM камери: живите + вградените в cameras.json (desc съдържа
+    // OpenStreetMap). Така статусът показва реалното число и когато
+    // сървърите са долу, вместо „зарежда...“ в кръг.
+    function osmOriginCount() {
+      return cameras.filter(c => isOsmCam(c) ||
+        (c.extra && String(c.desc || '').includes('OpenStreetMap'))).length;
+    }
+
     async function loadBulgariaOsmCamerasInner(force = false) {
       const statusEl = document.getElementById('osmStatus');
       const qLat = Number.isFinite(currentPos.lat) ? currentPos.lat : 42.5585;
@@ -3608,13 +3616,13 @@
         mergeOsmCameras(bboxRes.items);
         osmCamAreaLat = qLat;
         osmCamAreaLng = qLng;
-        if (statusEl) statusEl.textContent = `• OSM (${cameras.filter(isOsmCam).length})`;
+        if (statusEl) statusEl.textContent = `• OSM (${osmOriginCount()})`;
         return true;
       }
 
       // 2) Ако поне един сървър отговори (мрежа има), но районната заявка не мина —
       // един опит за цяла България като резерва.
-      if (bboxRes.reachable) {
+      if (bboxRes.empty) {
         const countryRes = await queryOverpass(osmCountryQuery(), 60000, Date.now() + 120000);
         if (countryRes.items !== null && countryRes.items.length > 0) {
           const merged = buildOsmCache(cachedRawNow, countryRes.items, qLat, qLng, force ? Infinity : null);
@@ -3626,14 +3634,17 @@
           mergeOsmCameras(countryRes.items);
           osmCamAreaLat = qLat;
           osmCamAreaLng = qLng;
-          if (statusEl) statusEl.textContent = `• OSM (${cameras.filter(isOsmCam).length})`;
+          if (statusEl) statusEl.textContent = `• OSM (${osmOriginCount()})`;
           return true;
         }
       }
 
-      // Неуспех: запазените камери остават; статусът показва реалния брой.
+      // Неуспех: сървърите са долу. Вградените камери работят, статусът
+      // показва техния брой, а следващият опит е чак след 15 минути —
+      // без въртене „зарежда OSM...“ всяка минута пред шофьора.
+      osmCamAutoRetryAfter = Date.now() + 15 * 60 * 1000;
       if (statusEl) {
-        const osmCount = cameras.filter(isOsmCam).length;
+        const osmCount = osmOriginCount();
         statusEl.textContent = osmCount > 0 ? `• OSM (${osmCount})` : '';
       }
       return false;
@@ -3670,9 +3681,9 @@
         return;                                         // още сме в района с камери
       }
       loadBulgariaOsmCameras().then(ok => {
-        if (!ok) osmCamAutoRetryAfter = Date.now() + 5 * 60 * 1000;
+        if (!ok) osmCamAutoRetryAfter = Date.now() + 15 * 60 * 1000;
       }).catch(() => {
-        osmCamAutoRetryAfter = Date.now() + 5 * 60 * 1000;
+        osmCamAutoRetryAfter = Date.now() + 15 * 60 * 1000;
       });
     }
 
@@ -4375,8 +4386,13 @@
       const mod = (step.maneuver?.modifier || '').toLowerCase();
       if (type === 'arrive') return 'arrive';
       if (type === 'roundabout' || type === 'rotary' || type === 'exit roundabout' || type === 'exit rotary') return 'roundabout';
-      if (mod.includes('slight left') || mod.includes('sharp left') || mod.includes('left')) return 'turn_left';
-      if (mod.includes('slight right') || mod.includes('sharp right') || mod.includes('right')) return 'turn_right';
+      if (mod.includes('uturn')) return 'uturn';
+      if (mod.includes('slight left')) return 'keep_left';
+      if (mod.includes('sharp left')) return 'sharp_left';
+      if (mod.includes('left')) return 'turn_left';
+      if (mod.includes('slight right')) return 'keep_right';
+      if (mod.includes('sharp right')) return 'sharp_right';
+      if (mod.includes('right')) return 'turn_right';
       return 'straight';
     }
 
@@ -5425,7 +5441,7 @@
       if (typeof avgSection.endLat === 'number' && typeof avgSection.endLng === 'number') {
         const distToEnd = getDistanceMeters(lat, lng, avgSection.endLat, avgSection.endLng);
         if (distToEnd <= avgSection.radius && avgSection.distanceMeters > avgSection.minLen) {
-          speakBg('Край на зоната за средна скорост.', true);
+          speakBg('Край на зоната за средна скорост.', true, 'avg_end');
           stopAvgTracker(true);
           return;
         }
@@ -5446,7 +5462,7 @@
       lastRerouteTime = now;
       if (now - lastRerouteSpeakT > 60000) {
         lastRerouteSpeakT = now;
-        speakBg('Преизчислявам маршрута.', true);
+        speakBg('Преизчислявам маршрута.', true, 'recalculating');
       }
       try {
         const base = `https://router.project-osrm.org/route/v1/driving/${lng},${lat};${targetDest.lng},${targetDest.lat}?overview=full&geometries=geojson&steps=true&alternatives=true`;
@@ -5466,7 +5482,7 @@
             spokenLabel: 'преизчисления маршрут'
           }));
           applySelectedRoute(0, false);
-          speakBg('Маршрутът е преизчислен.', true);
+          speakBg('Маршрутът е преизчислен.', true, 'recalculated');
         }
       } catch (e) {}
       isRerouting = false;
@@ -5785,7 +5801,7 @@
           updateHudLimitDisplay(null, !!avgSection);
           if (lastAlertCamId !== nearestCam.id) {
             lastAlertCamId = nearestCam.id;
-            speakBg(`Внимание, ${nearestCam.desc || 'опасност на пътя'}.`, true);
+            speakBg(`Внимание, ${nearestCam.desc || 'опасност на пътя'}.`, true, 'hazard');
           }
           playBeep(false);
         } else if (nearestCam.type === 'traffic') {
@@ -5795,7 +5811,7 @@
           updateHudLimitDisplay(null, !!avgSection);
           if (lastAlertCamId !== nearestCam.id) {
             lastAlertCamId = nearestCam.id;
-            speakBg('Внимание, задръстване напред.', true);
+            speakBg('Внимание, задръстване напред.', true, 'traffic');
           }
           playBeep(false);
         } else if (nearestCam.type === 'pothole') {
@@ -5805,7 +5821,7 @@
           updateHudLimitDisplay(null, !!avgSection);
           if (lastAlertCamId !== nearestCam.id) {
             lastAlertCamId = nearestCam.id;
-            speakBg('Внимание, дупка на пътя напред.', true);
+            speakBg('Внимание, дупка на пътя напред.', true, 'pothole');
           }
           playBeep(false);
         } else if (nearestCam.type === 'fog') {
@@ -5815,7 +5831,7 @@
           updateHudLimitDisplay(null, !!avgSection);
           if (lastAlertCamId !== nearestCam.id) {
             lastAlertCamId = nearestCam.id;
-            speakBg('Внимание, мъгла напред, намалете скоростта.', true);
+            speakBg('Внимание, мъгла напред, намалете скоростта.', true, 'fog');
           }
           playBeep(false);
         } else if (nearestCam.type === 'roadworks') {
@@ -5825,7 +5841,7 @@
           updateHudLimitDisplay(null, !!avgSection);
           if (lastAlertCamId !== nearestCam.id) {
             lastAlertCamId = nearestCam.id;
-            speakBg('Внимание, ремонт на пътя напред.', true);
+            speakBg('Внимание, ремонт на пътя напред.', true, 'roadworks');
           }
           playBeep(false);
         } else {
@@ -5912,7 +5928,7 @@
       if (isOverspeed && soundEnabled && Date.now() - lastOverspeedSpeakT > 20000) {
         lastOverspeedSpeakT = Date.now();
         playBeep(true);
-        speakBg('Намали скоростта, превишаваш лимита.');
+        speakBg('Намали скоростта, превишаваш лимита.', false, 'overspeed');
       }
     }
 
@@ -6102,7 +6118,7 @@
       routeStarted = true;
       arrivalShown = false;
       refreshRouteStartBtn();
-      speakBg('Навигацията започна.', true);
+      speakBg('Навигацията започна.', true, 'nav_start');
     }
     function toggleRouteTest() {
       if (simInterval || simStarting) { toggleSim(); return; }
