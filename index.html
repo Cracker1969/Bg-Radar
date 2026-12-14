@@ -3942,6 +3942,10 @@
       audioManifestLoading = Promise.all([fetchClips('./audio/manifest.json'), fetchClips('./manifest.json')])
         .then(([a, b]) => {
           audioManifest = Object.keys(b).length > Object.keys(a).length ? b : a;
+          // командите за кръговото ги знаем и без списъка — ако файловете
+          // още не са качени, кодът пада към основния запис за кръгово
+          const builtIn = {"exit_1": {"file": "exit_1.mp3", "text": "Излезте от кръговото на първия изход."}, "exit_2": {"file": "exit_2.mp3", "text": "Излезте от кръговото на втория изход."}, "exit_3": {"file": "exit_3.mp3", "text": "Излезте от кръговото на третия изход."}, "exit_4": {"file": "exit_4.mp3", "text": "Излезте от кръговото на четвъртия изход."}, "exit_5": {"file": "exit_5.mp3", "text": "Излезте от кръговото на петия изход."}, "exit_6": {"file": "exit_6.mp3", "text": "Излезте от кръговото на шестия изход."}, "roundabout_1": {"file": "roundabout_1.mp3", "text": "Сега, на кръговото вземете първия изход."}, "roundabout_2": {"file": "roundabout_2.mp3", "text": "Сега, на кръговото вземете втория изход."}, "roundabout_3": {"file": "roundabout_3.mp3", "text": "Сега, на кръговото вземете третия изход."}, "roundabout_4": {"file": "roundabout_4.mp3", "text": "Сега, на кръговото вземете четвъртия изход."}, "roundabout_5": {"file": "roundabout_5.mp3", "text": "Сега, на кръговото вземете петия изход."}, "roundabout_6": {"file": "roundabout_6.mp3", "text": "Сега, на кръговото вземете шестия изход."}};
+          for (const k in builtIn) if (!audioManifest[k]) audioManifest[k] = builtIn[k];
           audioManifestLoaded = true;
           return audioManifest;
         })
@@ -4336,10 +4340,17 @@
         // името на файла може да е различно за женски/мъжки глас
         // (напр. "male": "speed_cam.webm") — винаги това, което е качено в папката
         const fileName = entry[voiceGender] || entry.file;
+        const baseFile = /^(roundabout|exit)_\d+\.mp3$/.test(fileName) ? 'roundabout.mp3' : null;
+        const tryBase = () => {
+          if (baseFile && baseFile !== fileName) {
+            playClipFile(`./audio/${voiceGender}/${baseFile}`, afterFixed, () =>
+              playClipFile(`./audio/${baseFile}`, afterFixed, () => ttsSpeak(it.text, done)));
+          } else ttsSpeak(it.text, done);
+        };
         playClipFile(`./audio/${voiceGender}/${fileName}`, afterFixed, () => {
           // женските клипове може да са качени направо в audio/ (без подпапка)
-          if (voiceGender === 'female') playClipFile(`./audio/${fileName}`, afterFixed, () => ttsSpeak(it.text, done));
-          else ttsSpeak(it.text, done);
+          if (voiceGender === 'female') playClipFile(`./audio/${fileName}`, afterFixed, tryBase);
+          else tryBase();
         });
       };
       if (useMyVoice && myVoiceIndex[it.clipKey]) {
