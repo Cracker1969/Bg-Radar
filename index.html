@@ -678,6 +678,8 @@
     .fab-toggle.open, .fab-toggle { background: #fff !important; color: #111 !important; border: none !important; }
     body:has(.nav-panel.visible) .fab-toggle, body:has(.nav-panel.visible) .hud-limit-sign, body:has(.nav-panel.visible) .right-stack { display: none !important; }
       .hud-limit-sign.over { background: #dc2626 !important; border-color: #ffffff !important; }
+    @keyframes limitFlash { 0%,100% { background: #dc2626; transform: scale(1); } 50% { background: #ffffff; transform: scale(1.12); } }
+    .hud-limit-sign.over { animation: limitFlash 0.7s ease-in-out infinite; }
     .hud-limit-sign.over .hud-limit-val { color: #ffffff !important; }
     .btn-route-start { background: #16a34a; color: #fff; border: none; border-radius: 12px; padding: 10px 16px; font-size: 16px; font-weight: 800; margin-right: 8px; cursor: pointer; }
       /* лимитът е под кръга на скоростта; търсенето се измества вдясно от него */
@@ -6020,11 +6022,7 @@
       speedBox.classList.toggle('overspeed', isOverspeed);
       { const hs = document.getElementById('hudLimitSign'); if (hs) hs.classList.toggle('over', isOverspeed); }
 
-      if (isOverspeed && soundEnabled && Date.now() - lastOverspeedSpeakT > 20000) {
-        lastOverspeedSpeakT = Date.now();
-        playBeep(true);
-        speakBg('Намали скоростта, превишаваш лимита.', false, 'overspeed');
-      }
+      /* при превишаване само светва/мига бутонът на лимита, без глас (по желание на водача) */
     }
 
     let lastOverspeedSpeakT = 0;
